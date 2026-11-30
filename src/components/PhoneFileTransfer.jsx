@@ -7,6 +7,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { AstryxPage } from '../astryx/AstryxPage'
 import { db } from '../firebase'
 import { doc, getDoc, updateDoc, onSnapshot, writeBatch, arrayUnion, Timestamp } from 'firebase/firestore'
@@ -132,7 +133,8 @@ export function PhoneFileReceiveModal({ onClose }) {
   return (
     <AstryxPage>
       <Dialog isOpen onOpenChange={close} width={420}>
-        <DialogHeader title="폰에서 파일 받기" subtitle={`폰 카메라로 QR을 찍고 파일을 고르세요 (${VALID_MIN}분간 유효)`} onOpenChange={close}/>
+        <DialogLayout header={<DialogHeader title="폰에서 파일 받기" subtitle={`폰 카메라로 QR을 찍고 파일을 고르세요 (${VALID_MIN}분간 유효)`} onOpenChange={close}/>}
+          content={<LayoutContent padding={0}>
         <VStack gap={3} padding={4}>
           {status==='creating' && <Text color="secondary">QR 만드는 중...</Text>}
           {status==='error' && <Banner status="error" title="QR을 만들지 못했어요" description="Firestore 보안 규칙(photoInbox) 설정을 확인해 주세요."/>}
@@ -152,6 +154,7 @@ export function PhoneFileReceiveModal({ onClose }) {
           </>}
           <Button label="닫기" width="100%" onClick={onClose}/>
         </VStack>
+          </LayoutContent>}/>
       </Dialog>
     </AstryxPage>
   )

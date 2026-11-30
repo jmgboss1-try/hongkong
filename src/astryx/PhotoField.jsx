@@ -6,6 +6,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { Thumbnail } from '@astryxdesign/core/Thumbnail'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { compressImage, MAX_TOTAL_CHARS } from '../components/PhotoAttach'
@@ -92,12 +93,14 @@ export function PhotoViewer({ images, label, onClose }) {
   const close = o => { if (!o) onClose() }
   return (
     <Dialog isOpen onOpenChange={close} width={760} maxHeight="94dvh">
-      <DialogHeader title={label || '사진'} onOpenChange={close}/>
+      <DialogLayout header={<DialogHeader title={label || '사진'} onOpenChange={close}/>}
+        content={<LayoutContent padding={0}>
       <VStack gap={3} padding={4}>
         {images.length === 0 ? <Text color="secondary">등록된 사진이 없어요</Text>
           : images.map((src, i) => <img key={i} src={src} alt={`${label || '사진'} ${i + 1}`}/>)}
         <HStack><Button label="닫기" onClick={onClose}/></HStack>
       </VStack>
+        </LayoutContent>}/>
     </Dialog>
   )
 }
@@ -108,7 +111,8 @@ export function PhoneReceiveDialog({ onAdd, onClose, attachedText, title = '폰�
   const close = o => { if (!o) onClose() }
   return (
     <Dialog isOpen onOpenChange={close} width={400}>
-      <DialogHeader title={title} subtitle="폰 카메라로 아래 QR을 찍어보세요 (10분간 유효)" onOpenChange={close}/>
+      <DialogLayout header={<DialogHeader title={title} subtitle="폰 카메라로 아래 QR을 찍어보세요 (10분간 유효)" onOpenChange={close}/>}
+        content={<LayoutContent padding={0}>
       <VStack gap={3} padding={4} hAlign="center">
         {status === 'creating' && <Text color="secondary">QR 만드는 중...</Text>}
         {status === 'error' && <Banner status="error" title="QR을 만들지 못했어요" description="Firestore 보안 규칙(photoInbox) 설정을 확인해 주세요."/>}
@@ -121,6 +125,7 @@ export function PhoneReceiveDialog({ onAdd, onClose, attachedText, title = '폰�
         </>}
         <Button variant="primary" label="완료" onClick={onClose}/>
       </VStack>
+        </LayoutContent>}/>
     </Dialog>
   )
 }

@@ -4,6 +4,7 @@ import { Text, Heading } from '@astryxdesign/core/Text'
 import { Grid } from '@astryxdesign/core/Grid'
 import { Divider } from '@astryxdesign/core/Divider'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Card } from '@astryxdesign/core/Card'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
@@ -734,7 +735,8 @@ function ItemForm({ edit, setEdit, onSave, cats, isNew }) {
   const addGroup = (g, first) => setEdit(e => { const n = 1 + Math.max(-1, ...(e.options||[]).map(x => +String(x.id).replace(/[^0-9]/g,'') || 0)); const ng = { ...g, id:`g${n}` }; return { ...e, options: first ? [ng, ...(e.options||[])] : [...(e.options||[]), ng] } })
   return (
     <Dialog isOpen onOpenChange={close} width={600} maxHeight="90dvh" purpose="form">
-      <DialogHeader title={isNew ? `새 ${MODES[edit.mode] || ''} 메뉴` : `${edit.name || '메뉴'} 고치기`} onOpenChange={close}/>
+      <DialogLayout header={<DialogHeader title={isNew ? `새 ${MODES[edit.mode] || ''} 메뉴` : `${edit.name || '메뉴'} 고치기`} onOpenChange={close}/>}
+        content={<LayoutContent padding={0}>
       <VStack gap={4} padding={4}>
         <Grid columns={{ minWidth: 160, max: 3, repeat: 'fit' }} gap={3}>
           <TextInput label="메뉴 이름" value={edit.name} onChange={v=>set('name', v)}/>
@@ -786,6 +788,7 @@ function ItemForm({ edit, setEdit, onSave, cats, isNew }) {
           <Text type="supporting" color="secondary">확인 뒤 위의 '저장'을 눌러야 손님 화면에 반영돼요</Text>
         </HStack>
       </VStack>
+        </LayoutContent>}/>
     </Dialog>
   )
 }

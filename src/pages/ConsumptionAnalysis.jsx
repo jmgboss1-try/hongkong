@@ -18,6 +18,7 @@ import { Table } from '@astryxdesign/core/Table'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 
 const pad = n => String(n).padStart(2, '0')
@@ -307,7 +308,8 @@ export default function ConsumptionAnalysis() {
 
       {edit && (
         <Dialog isOpen onOpenChange={o => { if (!o) setEdit(null) }} width={640} maxHeight="90dvh" purpose="form">
-          <DialogHeader title={edit.isNew ? '품목 추가' : `${edit.name} 수정`} onOpenChange={o => { if (!o) setEdit(null) }}/>
+          <DialogLayout header={<DialogHeader title={edit.isNew ? '품목 추가' : `${edit.name} 수정`} onOpenChange={o => { if (!o) setEdit(null) }}/>}
+            content={<LayoutContent padding={0}>
           <VStack gap={3} padding={4}>
             <HStack gap={2} wrap="wrap">
               <TextInput label="품목" placeholder="양파" width={160} value={edit.name} onChange={v => setE({ name: v })}/>
@@ -349,6 +351,7 @@ export default function ConsumptionAnalysis() {
               <Button variant="ghost" label="취소" onClick={() => setEdit(null)}/>
             </HStack>
           </VStack>
+            </LayoutContent>}/>
         </Dialog>
       )}
     </VStack>

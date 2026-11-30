@@ -10,6 +10,7 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { Button } from '@astryxdesign/core/Button'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Table } from '@astryxdesign/core/Table'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
@@ -137,7 +138,8 @@ function CodeView({ uid, req, onClose }) {
   useEffect(() => { getDoc(doc(db, 'points', uid, 'codes', req.id)).then(s => setC(s.exists() ? s.data() : {})).catch(() => setC({ err:true })) }, [uid, req.id])
   return (
     <Dialog isOpen onOpenChange={o => { if (!o) onClose() }} width={420} maxHeight="90dvh">
-      <DialogHeader title={req.itemName} onOpenChange={o => { if (!o) onClose() }}/>
+      <DialogLayout header={<DialogHeader title={req.itemName} onOpenChange={o => { if (!o) onClose() }}/>}
+        content={<LayoutContent padding={0}>
       <VStack gap={3} padding={4}>
         {!c && <Text color="secondary">불러오는 중...</Text>}
         {c?.err && <Banner status="error" title="불러오지 못했어요. 사장님께 말씀해 주세요"/>}
@@ -149,6 +151,7 @@ function CodeView({ uid, req, onClose }) {
         </>}
         <HStack><Button label="닫기" onClick={onClose}/></HStack>
       </VStack>
+        </LayoutContent>}/>
     </Dialog>
   )
 }

@@ -9,6 +9,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Table } from '@astryxdesign/core/Table'
 import { ClickableCard } from '@astryxdesign/core/ClickableCard'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Card } from '@astryxdesign/core/Card'
 import { Selector } from '@astryxdesign/core/Selector'
 import { DateInput } from '@astryxdesign/core/DateInput'
@@ -446,7 +447,8 @@ export default function Staff() {
 
         {cellEdit && (
           <Dialog isOpen onOpenChange={o => { if (!o) setCellEdit(null) }} width={360}>
-            <DialogHeader title={`${nameOf(cellEdit.uid)} · ${dayLabel(cellEdit.ds)}`} onOpenChange={o => { if (!o) setCellEdit(null) }}/>
+            <DialogLayout header={<DialogHeader title={`${nameOf(cellEdit.uid)} · ${dayLabel(cellEdit.ds)}`} onOpenChange={o => { if (!o) setCellEdit(null) }}/>}
+              content={<LayoutContent padding={0}>
             <VStack gap={3} padding={4}>
               {cellEdit.hasRec && <>
                 <Text weight="bold">찍힌 출퇴근</Text>
@@ -476,11 +478,13 @@ export default function Staff() {
                 <Button variant="ghost" label="취소" onClick={()=>setCellEdit(null)}/>
               </HStack>
             </VStack>
+              </LayoutContent>}/>
           </Dialog>
         )}
         {closeEdit && (
           <Dialog isOpen onOpenChange={o => { if (!o) setCloseEdit(null) }} width={360}>
-            <DialogHeader title={`일찍 마감 · ${dayLabel(closeEdit.ds)}`} onOpenChange={o => { if (!o) setCloseEdit(null) }}/>
+            <DialogLayout header={<DialogHeader title={`일찍 마감 · ${dayLabel(closeEdit.ds)}`} onOpenChange={o => { if (!o) setCloseEdit(null) }}/>}
+              content={<LayoutContent padding={0}>
             <VStack gap={3} padding={4}>
               <VStack gap={1}><Text type="label">마감 시각</Text><TimeSelect value={closeEdit.time} onChange={v=>setCloseEdit(c=>({...c,time:v}))} label="마감 시각"/></VStack>
               <HStack gap={2} wrap="wrap">
@@ -489,6 +493,7 @@ export default function Staff() {
                 <Button variant="ghost" label="취소" onClick={()=>setCloseEdit(null)}/>
               </HStack>
             </VStack>
+              </LayoutContent>}/>
           </Dialog>
         )}
 

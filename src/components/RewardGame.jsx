@@ -8,6 +8,7 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
+import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { Legacy } from '../astryx/AstryxPage'
 import { db } from '../firebase'
 import { doc, setDoc } from 'firebase/firestore'
@@ -246,8 +247,9 @@ export default function RewardGame({ ym, people, onClose, onSaved, practice }) {
   const practiceNote = practice && done && <Text type="supporting" color="secondary">연습이 끝났어요. 실제 게임은 달이 끝난 뒤 개근한 직원끼리 해요.</Text>
   return (
     <Dialog isOpen onOpenChange={close} width={780} maxHeight="92dvh" purpose={started && !saved ? 'required' : 'info'}>
-      <DialogHeader title={practice ? '포상 게임 연습' : `${+m}월 개근 포상 게임`}
-        subtitle={practice ? '연습이라 결과는 저장되지 않아요' : `개근 ${people.length}명: ${people.map(p=>p.name).join(', ')}`} onOpenChange={close}/>
+      <DialogLayout header={<DialogHeader title={practice ? '포상 게임 연습' : `${+m}월 개근 포상 게임`}
+        subtitle={practice ? '연습이라 결과는 저장되지 않아요' : `개근 ${people.length}명: ${people.map(p=>p.name).join(', ')}`} onOpenChange={close}/>}
+        content={<LayoutContent padding={0}>
       <VStack gap={4} padding={4}>
         {!started ? (
           <>
@@ -304,6 +306,7 @@ export default function RewardGame({ ym, people, onClose, onSaved, practice }) {
           </>
         )}
       </VStack>
+        </LayoutContent>}/>
     </Dialog>
   )
 }
