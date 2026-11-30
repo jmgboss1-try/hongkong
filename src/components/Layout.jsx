@@ -72,7 +72,7 @@ export default function Layout({ children }) {
     { path:'/cash',         icon:'', label:'현금시재' },
     { path:'/payroll',      icon:'', label:'인건비' },
     { path:'/investment',   icon:'', label:'투자관리' },
-    { path:'/consumption',  icon:'', label:'소비분석' },
+    { path:'/consumption',  icon:'', label:'야채 가격' },
     { path:'/notice',       icon:'', label:'공지·메모' },
   ]
 
