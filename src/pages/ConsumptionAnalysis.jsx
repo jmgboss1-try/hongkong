@@ -1,8 +1,10 @@
 // 야채 가격 비교 (/consumption, 사장 전용; 예전 '소비분석' 자리)
-// 기준은 본사 발주 가격. 품목마다 본사 가격과 직접 알아본 구매처 가격을 단위당 값으로 비교하고,
-// 달마다 실제로 산 기록을 남겨 '본사로 샀다면 얼마였는지' 대비 내가 더 가져간 돈(또는 더 낸 돈)을 본다.
-// vegPrices/config = { items:[{ id, name, unit, monthly, hq:{price, qty, note, history}, offers:[{id, vendor, kind, price, qty, prep, note, history}] }] }
-// vegPrices/{YYYY-MM} = { buys:[{ id, date, itemId, src:'hq'|offerId, qty, amount }], prices:[{ id, date, itemId, src, price, qty }] }
+// 기준은 본사 발주 가격. 품목(양파) 안에 분류(깐 양파, 피양파)를 두고, 분류마다 본사 가격과 직접 알아본 구매처 가격을
+// 단위당 값으로 비교한다. 본사 가격이 없는 분류(피양파)는 같은 품목의 다른 분류의 본사 가격과 비교한다.
+// vegPrices/config = { items:[{ id, name, unit, kinds:[{ id, name, monthly, hq:{price, qty, note}, offers:[{id, vendor, price, qty, prep, note}] }] }] }
+//   (예전 모양 { monthly, hq, offers } 는 읽을 때 분류로 나눔: normItem)
+// vegPrices/{YYYY-MM} = { buys:[{ id, date, itemId, src, qty, amount }], prices:[{ id, date, itemId, src, price, qty }] }
+//   src = 'hq:<분류 id>' 또는 구매처 id (예전 'hq' 는 'hq:k0')
 // 야채값은 날마다 바뀌어서 가격은 날짜별 기록(prices)으로 남기고, 어느 날의 가격 = 그날까지의 마지막 기록 (없으면 config 값)
 import { useEffect, useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts'
@@ -19,6 +21,7 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { Table } from '@astryxdesign/core/Table'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { Divider } from '@astryxdesign/core/Divider'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
@@ -29,47 +32,47 @@ const signWon = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}` }
 const thisMonth = () => todayStr().slice(0, 7)
 const mLabel = ym => `${ym.slice(0,4)}년 ${+ym.slice(5,7)}월`
+const mdLabel = d => `${+d.slice(5,7)}/${+d.slice(8)}`
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 const numOf = v => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
 const fmtQty = n => (Math.round(n * 100) / 100).toLocaleString('ko-KR')
 const moneyShow = v => v === '' || v == null ? '' : (+v).toLocaleString('ko-KR')
-const moneyIn = v => v.replace(/[^0-9]/g, '')
-const qtyIn = v => v.replace(/[^0-9.]/g, '')
+const moneyIn = v => String(v).replace(/[^0-9]/g, '')
+const qtyIn = v => String(v).replace(/[^0-9.]/g, '')
+const byDateDesc = (a, z) => a.date < z.date ? 1 : a.date > z.date ? -1 : 0
 
 const CONFIG = doc(db, 'vegPrices', 'config')
 const monthDoc = ym => doc(db, 'vegPrices', ym)
+const SERIES = ['var(--color-accent)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-text-primary)', 'var(--color-error)']
 
 // 처음 열 때 넣어 두는 예시 (사장님이 말한 양파 가격)
 const SEED = [{
-  id: 'onion', name: '양파', unit: 'kg', monthly: '',
-  hq: { price: 24000, qty: 10, note: '깐 양파' },
-  offers: [
-    { id: 'o1', vendor: '직접 주문', kind: '깐 양파', price: 19000, qty: 10, prep: '', note: '18,000~20,000원' },
-    { id: 'o2', vendor: '직접 주문', kind: '피양파', price: 17000, qty: 15, prep: '직접 까야 함', note: '' },
+  id: 'onion', name: '양파', unit: 'kg', kinds: [
+    { id: 'k0', name: '깐 양파', monthly: '', hq: { price: 24000, qty: 10, note: '' }, offers: [{ id: 'o1', vendor: '직접 주문', price: 19000, qty: 10, prep: '', note: '18,000~20,000원' }] },
+    { id: 'k1', name: '피양파', monthly: '', hq: { price: '', qty: '', note: '' }, offers: [{ id: 'o2', vendor: '직접 주문', price: 17000, qty: 15, prep: '직접 까야 함', note: '' }] },
   ],
 }]
 
-// 단위당 가격 (가격이나 수량이 없으면 null)
+// 예전 모양(분류 없음)을 분류로: 구매처의 '상태'(kind) 글자가 같은 것끼리 한 분류. 본사는 상태가 본사 메모와 같은 분류(없으면 첫 분류) = k0
+function normItem(it) {
+  if (Array.isArray(it.kinds)) return it
+  const offers = it.offers || [], hqNote = (it.hq?.note || '').trim()
+  const names = [...new Set(offers.map(o => (o.kind || '').trim()))]
+  const order = [hqNote, ...names.filter(n => n !== hqNote)]
+  const kinds = order.map((n, i) => ({
+    id: i === 0 ? 'k0' : `k${i}`, name: n, monthly: i === 0 ? (it.monthly ?? '') : '',
+    hq: i === 0 ? { price: it.hq?.price ?? '', qty: it.hq?.qty ?? '', note: '' } : { price: '', qty: '', note: '' },
+    offers: offers.filter(o => (o.kind || '').trim() === n).map(o => ({ id: o.id, vendor: o.vendor || '', price: o.price, qty: o.qty, prep: o.prep || '', note: o.note || '' })),
+  })).filter((k, i) => i === 0 || k.offers.length)
+  return { id: it.id, name: it.name, unit: it.unit || 'kg', kinds }
+}
+const normSrc = src => src === 'hq' ? 'hq:k0' : src
+const normRec = r => ({ ...r, src: normSrc(r.src) })
+const isHq = src => String(src).startsWith('hq:')
+
 const unitOf = p => p && numOf(p.price) > 0 && numOf(p.qty) > 0 ? numOf(p.price) / numOf(p.qty) : null
-const offerName = o => [o.vendor, o.kind].filter(Boolean).join(' · ') || '구매처'
-function bestOffer(item) {
-  let best = null
-  for (const o of item.offers || []) { const u = unitOf(o); if (u != null && (!best || u < best.u)) best = { o, u } }
-  return best
-}
-// 구매 기록 하나: 본사로 샀다면 얼마, 이득(+)/손해(−), 본사로 샀으면 가장 싼 곳 대비 더 낸 돈
-function buyCalc(b, item) {
-  const qty = numOf(b.qty), amount = numOf(b.amount)
-  const hqU = unitOf(item?.hq)
-  const hqCost = hqU != null ? hqU * qty : null
-  const gain = hqCost != null ? hqCost - amount : null
-  let missed = 0
-  if (b.src === 'hq' && item) { const best = bestOffer(item); if (best && best.u * qty < amount) missed = amount - best.u * qty }
-  return { qty, amount, hqCost, gain, missed }
-}
-const SERIES = ['var(--color-accent)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-text-primary)', 'var(--color-error)']
-const mdLabel = d => `${+d.slice(5,7)}/${+d.slice(8)}`
-// ym 를 끝으로 n 달 (오래된 것부터)
+const offerName = o => o?.vendor || '구매처'
+const kindLabel = k => k?.name || '기본'
 function monthsBack(ym, n) { const out = [], d = new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, 1); for (let i = 0; i < n; i++) { out.unshift(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() - 1) } return out }
 
 export default function ConsumptionAnalysis() {
@@ -78,11 +81,12 @@ export default function ConsumptionAnalysis() {
   const [buys, setBuys] = useState([])
   const [prevBuys, setPrevBuys] = useState({}) // { ym: buys } 지난 달들 (달별 이득)
   const [logs, setLogs] = useState([])         // 날짜별 가격 기록 (불러온 달들)
-  const [daily, setDaily] = useState({ date: todayStr(), itemId: '', vals: {} })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [edit, setEdit] = useState(null)       // 품목 편집 중인 사본
-  const [form, setForm] = useState({ date: todayStr(), itemId: '', src: 'hq', qty: '', amount: '' })
+  const [form, setForm] = useState({ date: todayStr(), itemId: '', kindId: '', src: '', qty: '', amount: '' })
+  const [daily, setDaily] = useState({ date: todayStr(), itemId: '', kindId: '', vals: {} })
+  const [logEdit, setLogEdit] = useState(null) // { id, date, price, qty }
 
   const monthOpts = (() => { const out = [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 23); for (let i = 0; i < 25; i++) { out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() + 1) } return out })()
 
@@ -94,77 +98,74 @@ export default function ConsumptionAnalysis() {
         const win = monthsBack(month, 6)   // 그래프·달별 이득용 6달
         const [cfg, ...snaps] = await Promise.all([getDoc(CONFIG), ...win.map(m => getDoc(monthDoc(m)))])
         if (off) return
-        const list = cfg.exists() ? (cfg.data().items || []) : SEED
+        const list = (cfg.exists() ? (cfg.data().items || []) : SEED).map(normItem)
         const data = win.map((m, i) => snaps[i].exists() ? snaps[i].data() : {})
         setItems(list)
-        setBuys(data.at(-1).buys || [])
-        const pb = {}; win.slice(0, -1).forEach((m, i) => { if (data[i].buys?.length) pb[m] = data[i].buys })
+        setBuys((data.at(-1).buys || []).map(normRec))
+        const pb = {}; win.slice(0, -1).forEach((m, i) => { if (data[i].buys?.length) pb[m] = data[i].buys.map(normRec) })
         setPrevBuys(pb)
-        setLogs(data.flatMap(d => d.prices || []))
-        const first = list[0]?.id || ''
-        setForm(f => ({ ...f, itemId: f.itemId || first, date: month === thisMonth() ? todayStr() : `${month}-01` }))
-        setDaily(d => ({ ...d, itemId: d.itemId || first, vals: {} }))
+        setLogs(data.flatMap(d => (d.prices || []).map(normRec)))
+        const first = list[0]
+        setForm(f => f.itemId ? f : { ...f, itemId: first?.id || '', kindId: first?.kinds[0]?.id || '', src: '', date: month === thisMonth() ? todayStr() : `${month}-01` })
+        setDaily(d => d.itemId ? { ...d, vals: {} } : { ...d, itemId: first?.id || '', kindId: first?.kinds[0]?.id || '', vals: {} })
       } catch (e) { console.error(e) }
       if (!off) setLoading(false)
     })()
     return () => { off = true }
   }, [month])
 
+  // ── 품목·분류·구매처 찾기 ──
   const itemOf = id => items.find(i => i.id === id)
+  const kindOf = (item, kindId) => item?.kinds.find(k => k.id === kindId)
+  function kindOfSrc(item, src) {
+    if (!item) return null
+    if (isHq(src)) return kindOf(item, src.slice(3))
+    return item.kinds.find(k => k.offers.some(o => o.id === src)) || null
+  }
+  function baseOf(item, src) {
+    const k = kindOfSrc(item, src)
+    if (!k) return null
+    return isHq(src) ? k.hq : k.offers.find(o => o.id === src)
+  }
   // 그날의 가격: 그날까지 마지막 기록, 없으면 품목에 적어 둔 값
-  const baseOf = (item, src) => src === 'hq' ? item?.hq : item?.offers?.find(o => o.id === src)
   function at(item, src, date) {
     let last = null
     for (const l of logs) if (l.itemId === item.id && l.src === src && l.date <= date && (!last || l.date >= last.date)) last = l
     const base = baseOf(item, src) || {}
     return last ? { ...base, price: last.price, qty: last.qty, since: last.date } : base
   }
-  const asOf = month === thisMonth() ? todayStr() : `${month}-31`
-  const curItem = (item, date = asOf) => item && ({ ...item, hq: at(item, 'hq', date), offers: (item.offers || []).map(o => ({ ...at(item, o.id, date), id: o.id })) })
-  // 바로 전 가격 (지금과 다른 마지막 기록)
-  function prevOf(item, src, date = asOf) {
-    const cur = at(item, src, date), u = unitOf(cur)
-    const ls = logs.filter(l => l.itemId === item.id && l.src === src && l.date < (cur.since || '0')).sort((a, b) => a.date < b.date ? 1 : -1)
-    const p = ls.find(l => unitOf(l) !== u)
-    if (p) return p
-    const base = baseOf(item, src)
-    return cur.since && base && unitOf(base) != null && unitOf(base) !== u ? { price: base.price, qty: base.qty } : null
+  // 분류의 비교 기준 본사: 그 분류의 본사 가격, 없으면 같은 품목에서 본사 가격이 있는 첫 분류
+  function hqSrcFor(item, kind, date) {
+    if (!item || !kind) return null
+    const has = k => unitOf(at(item, `hq:${k.id}`, date)) != null
+    if (has(kind)) return `hq:${kind.id}`
+    const other = item.kinds.find(has)
+    return other ? `hq:${other.id}` : null
   }
-  // 가격 기록 쓰기: 날짜의 달 문서를 다시 읽고 같은 날·같은 구매처 기록은 바꿈
-  async function writeLogs(date, entries) {
-    const ym = date.slice(0, 7)
-    const same = l => l.date === date && entries.some(e => e.itemId === l.itemId && e.src === l.src)
-    const snap = await getDoc(monthDoc(ym))
-    const add = entries.map(e => ({ id: newId(), date, ...e }))
-    await setDoc(monthDoc(ym), { prices: [...(snap.exists() ? (snap.data().prices || []) : []).filter(l => !same(l)), ...add] }, { merge: true })
-    setLogs(ls => [...ls.filter(l => !same(l)), ...add])
+  function srcName(item, src) {
+    if (isHq(src)) { const k = kindOfSrc(item, src); return item.kinds.length > 1 ? `본사 ${kindLabel(k)}` : '본사' }
+    const k = kindOfSrc(item, src), o = k?.offers.find(x => x.id === src)
+    return o ? `${offerName(o)}${item.kinds.length > 1 ? ` · ${kindLabel(k)}` : ''}` : '지운 구매처'
   }
-  async function removeLog(l) {
-    if (!window.confirm(`${mdLabel(l.date)} 가격 기록을 지울까요?`)) return
-    setBusy(true)
-    try {
-      const ym = l.date.slice(0, 7), snap = await getDoc(monthDoc(ym))
-      await setDoc(monthDoc(ym), { prices: (snap.exists() ? (snap.data().prices || []) : []).filter(x => x.id !== l.id) }, { merge: true })
-      setLogs(ls => ls.filter(x => x.id !== l.id))
-    } catch (e) { console.error(e); alert('지우지 못했어요. 다시 시도해 주세요.') }
-    setBusy(false)
+  // 같은 본사 가격과 비교되는 구매처들 중 그날 가장 싼 곳
+  function bestFor(item, hqSrc, date) {
+    let best = null
+    for (const k of item.kinds) {
+      if (hqSrcFor(item, k, date) !== hqSrc) continue
+      for (const o of k.offers) { const u = unitOf(at(item, o.id, date)); if (u != null && (!best || u < best.u)) best = { o, k, u } }
+    }
+    return best
   }
-  // ── 오늘 가격 적기 ──
-  const dItem = itemOf(daily.itemId)
-  const dSources = dItem ? [{ src: 'hq', name: '본사', o: at(dItem, 'hq', daily.date) }, ...(dItem.offers || []).map(o => ({ src: o.id, name: offerName(o), o: at(dItem, o.id, daily.date) }))] : []
-  const dVal = (src, k) => daily.vals[src]?.[k] ?? String(numOf(dSources.find(x => x.src === src)?.o?.[k]) || '')
-  const setDVal = (src, k, v) => setDaily(d => ({ ...d, vals: { ...d.vals, [src]: { ...d.vals[src], [k]: v } } }))
-  async function saveDaily() {
-    if (!dItem) return alert('품목을 골라 주세요')
-    if (!daily.date || daily.date > todayStr()) return alert('오늘이나 지난 날짜로 적어 주세요')
-    const entries = dSources.map(x => ({ itemId: dItem.id, src: x.src, price: numOf(dVal(x.src, 'price')), qty: numOf(dVal(x.src, 'qty')) }))
-      .filter(e => e.price > 0 && e.qty > 0)
-      .filter(e => { const o = dSources.find(x => x.src === e.src).o; return e.price !== numOf(o?.price) || e.qty !== numOf(o?.qty) })
-    if (!entries.length) return alert('바뀐 가격이 없어요. 가격을 고친 뒤 저장해 주세요.')
-    setBusy(true)
-    try { await writeLogs(daily.date, entries); setDaily(d => ({ ...d, vals: {} })) }
-    catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
-    setBusy(false)
+  // 구매 기록 하나: 본사로 샀다면 얼마, 이득(+)/손해(−), 본사로 샀으면 가장 싼 곳 대비 더 낸 돈
+  function buyCalc(b) {
+    const item = itemOf(b.itemId), qty = numOf(b.qty), amount = numOf(b.amount)
+    const kind = kindOfSrc(item, b.src)
+    const hqSrc = isHq(b.src) ? b.src : hqSrcFor(item, kind, b.date)
+    const hqU = item && hqSrc ? unitOf(at(item, hqSrc, b.date)) : null
+    const hqCost = hqU != null ? hqU * qty : null
+    let missed = 0
+    if (isHq(b.src) && item) { const best = bestFor(item, b.src, b.date); if (best && best.u * qty < amount) missed = amount - best.u * qty }
+    return { item, qty, amount, hqCost, gain: hqCost != null ? hqCost - amount : null, missed }
   }
 
   async function saveItems(next) {
@@ -173,81 +174,201 @@ export default function ConsumptionAnalysis() {
     catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
     setBusy(false); return false
   }
-  // 달 문서는 저장 직전에 다시 읽어서 고친다
-  async function updateBuys(fn) {
-    setBusy(true)
-    try {
-      const snap = await getDoc(monthDoc(month))
-      const next = fn(snap.exists() ? (snap.data().buys || []) : [])
-      await setDoc(monthDoc(month), { buys: next }, { merge: true })
-      setBuys(next); setBusy(false); return true
-    } catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
-    setBusy(false); return false
+  // 달 문서의 한 칸(buys 또는 prices)을 다시 읽고 고쳐 쓰기
+  async function rewrite(ym, field, fn) {
+    const snap = await getDoc(monthDoc(ym))
+    const next = fn((snap.exists() ? (snap.data()[field] || []) : []))
+    await setDoc(monthDoc(ym), { [field]: next }, { merge: true })
+    return next.map(normRec)
   }
 
-  // ── 구매 기록 입력 ──
-  const fItem = itemOf(form.itemId)
-  const srcPrice = it => it ? at(it, form.src, form.date) : null
-  const suggest = (it, src, qty) => { const u = it ? unitOf(at(it, src, form.date)) : null; return u != null && numOf(qty) > 0 ? String(Math.round(u * numOf(qty))) : '' }
-  const setFormQty = qty => setForm(f => ({ ...f, qty, amount: f.amountTouched ? f.amount : suggest(fItem, f.src, qty) }))
-  async function addBuy() {
-    if (!fItem) return alert('품목을 골라 주세요')
+  // ── 가격 기록 ──
+  // 같은 날·같은 구매처 기록은 하나만 (새 것으로 바꿈)
+  async function writeLogs(date, entries) {
+    const same = l => l.date === date && entries.some(e => e.itemId === l.itemId && e.src === normSrc(l.src))
+    const add = entries.map(e => ({ id: newId(), date, itemId: e.itemId, src: e.src, price: e.price, qty: e.qty }))
+    await rewrite(date.slice(0, 7), 'prices', cur => [...cur.filter(l => !same(l)), ...add])
+    setLogs(ls => [...ls.filter(l => !same(l)), ...add])
+  }
+  async function removeLog(l) {
+    if (!window.confirm(`${mdLabel(l.date)} 가격 기록을 지울까요?`)) return
+    setBusy(true)
+    try { await rewrite(l.date.slice(0, 7), 'prices', cur => cur.filter(x => x.id !== l.id)); setLogs(ls => ls.filter(x => x.id !== l.id)) }
+    catch (e) { console.error(e); alert('지우지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+  async function saveLogEdit(l) {
+    const e = logEdit, price = numOf(e.price), qty = numOf(e.qty)
+    if (!e.date || e.date > todayStr()) return alert('오늘이나 지난 날짜로 적어 주세요')
+    if (!(price > 0) || !(qty > 0)) return alert('가격과 수량을 넣어 주세요')
+    const rec = { id: l.id, date: e.date, itemId: l.itemId, src: l.src, price, qty }
+    const clash = x => x.id !== l.id && x.date === e.date && x.itemId === l.itemId && normSrc(x.src) === l.src
+    setBusy(true)
+    try {
+      if (e.date.slice(0, 7) !== l.date.slice(0, 7)) await rewrite(l.date.slice(0, 7), 'prices', cur => cur.filter(x => x.id !== l.id))
+      await rewrite(e.date.slice(0, 7), 'prices', cur => [...cur.filter(x => x.id !== l.id && !clash(x)), rec])
+      setLogs(ls => [...ls.filter(x => x.id !== l.id && !clash(x)), rec])
+      setLogEdit(null)
+    } catch (err) { console.error(err); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+
+  // ── 오늘 가격 적기 ──
+  const dItem = itemOf(daily.itemId), dKind = kindOf(dItem, daily.kindId) || dItem?.kinds[0]
+  const dSources = dItem && dKind ? [
+    { src: `hq:${dKind.id}`, name: '본사' },
+    ...dKind.offers.map(o => ({ src: o.id, name: offerName(o) })),
+  ].map(x => ({ ...x, o: at(dItem, x.src, daily.date) })) : []
+  const dVal = (src, k) => { if (daily.vals[src]?.[k] != null) return daily.vals[src][k]; const n = numOf(dSources.find(x => x.src === src)?.o?.[k]); return n ? String(n) : '' }
+  const setDVal = (src, k, v) => setDaily(d => ({ ...d, vals: { ...d.vals, [src]: { ...d.vals[src], [k]: v } } }))
+  async function saveDaily() {
+    if (!dItem || !dKind) return alert('품목을 골라 주세요')
+    if (!daily.date || daily.date > todayStr()) return alert('오늘이나 지난 날짜로 적어 주세요')
+    const entries = dSources.map(x => ({ itemId: dItem.id, src: x.src, price: numOf(dVal(x.src, 'price')), qty: numOf(dVal(x.src, 'qty')), o: x.o }))
+      .filter(e => e.price > 0 && e.qty > 0 && (e.price !== numOf(e.o?.price) || e.qty !== numOf(e.o?.qty)))
+    if (!entries.length) return alert('바뀐 가격이 없어요. 가격을 고친 뒤 저장해 주세요.')
+    setBusy(true)
+    try { await writeLogs(daily.date, entries); setDaily(d => ({ ...d, vals: {} })) }
+    catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+
+  // ── 구매 기록 ──
+  const fItem = itemOf(form.itemId), fKind = kindOf(fItem, form.kindId) || fItem?.kinds[0]
+  const fSrc = form.src || (fKind ? `hq:${fKind.id}` : '')
+  const fSrcOpts = fKind ? [{ value: `hq:${fKind.id}`, label: '본사' }, ...fKind.offers.map(o => ({ value: o.id, label: offerName(o) }))] : []
+  const suggest = (it, src, qty, date) => { const u = it && src ? unitOf(at(it, src, date)) : null; return u != null && numOf(qty) > 0 ? String(Math.round(u * numOf(qty))) : '' }
+  const patchForm = patch => setForm(f => {
+    const n = { ...f, ...patch }
+    if (n.amountTouched) return n
+    const it = itemOf(n.itemId), k = kindOf(it, n.kindId) || it?.kinds[0]
+    return { ...n, amount: suggest(it, n.src || (k ? `hq:${k.id}` : ''), n.qty, n.date) }
+  })
+  const resetForm = () => setForm(f => ({ ...f, editId: null, qty: '', amount: '', amountTouched: false }))
+  async function saveBuy() {
+    if (!fItem || !fKind) return alert('품목을 골라 주세요')
     if (!(numOf(form.qty) > 0)) return alert(`수량(${fItem.unit})을 넣어 주세요`)
     if (!(numOf(form.amount) > 0)) return alert('낸 금액을 넣어 주세요')
-    if (form.date.slice(0, 7) !== month) return alert(`${mLabel(month)} 날짜로 넣어 주세요`)
-    const b = { id: newId(), date: form.date, itemId: fItem.id, src: form.src, qty: numOf(form.qty), amount: numOf(form.amount) }
-    if (await updateBuys(cur => [...cur, b])) setForm(f => ({ ...f, qty: '', amount: '', amountTouched: false }))
+    if (!form.date) return alert('날짜를 넣어 주세요')
+    const b = { id: form.editId || newId(), date: form.date, itemId: fItem.id, src: fSrc, qty: numOf(form.qty), amount: numOf(form.amount) }
+    const ym = b.date.slice(0, 7)
+    setBusy(true)
+    try {
+      if (form.editId && ym !== month) await rewrite(month, 'buys', cur => cur.filter(x => x.id !== b.id))
+      const next = await rewrite(ym, 'buys', cur => [...cur.filter(x => x.id !== b.id), b])
+      if (ym === month) setBuys(next); else setBuys(bs => bs.filter(x => x.id !== b.id))
+      resetForm()
+      if (ym !== month) alert(`${mLabel(ym)} 기록으로 저장했어요`)
+    } catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+  function editBuy(b) {
+    const k = kindOfSrc(itemOf(b.itemId), b.src)
+    setForm({ editId: b.id, date: b.date, itemId: b.itemId, kindId: k?.id || '', src: b.src, qty: String(b.qty), amount: String(b.amount), amountTouched: true })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   async function removeBuy(id) {
     if (!window.confirm('이 구매 기록을 지울까요?')) return
-    await updateBuys(cur => cur.filter(b => b.id !== id))
+    setBusy(true)
+    try { setBuys(await rewrite(month, 'buys', cur => cur.filter(b => b.id !== id))) }
+    catch (e) { console.error(e); alert('지우지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
   }
 
   // ── 이번 달 합계 ──
-  const rows = buys.map(b => ({ b, item: itemOf(b.itemId), ...buyCalc(b, curItem(itemOf(b.itemId), b.date)) })).sort((a, z) => a.b.date < z.b.date ? 1 : a.b.date > z.b.date ? -1 : 0)
+  const rows = buys.map(b => ({ b, ...buyCalc(b) })).sort((a, z) => byDateDesc(a.b, z.b))
   const counted = rows.filter(r => r.hqCost != null)
   const sumHq = counted.reduce((a, r) => a + r.hqCost, 0)
   const sumPaid = counted.reduce((a, r) => a + r.amount, 0)
   const sumGain = sumHq - sumPaid
   const sumMissed = rows.reduce((a, r) => a + r.missed, 0)
   const noHq = rows.length - counted.length
-  const history = Object.fromEntries(Object.entries(prevBuys).map(([m, bs]) => [m, bs.reduce((a, b) => a + (buyCalc(b, curItem(itemOf(b.itemId), b.date)).gain || 0), 0)]))
+  const history = Object.fromEntries(Object.entries(prevBuys).map(([m, bs]) => [m, bs.reduce((a, b) => a + (buyCalc(b).gain || 0), 0)]))
 
-  // ── 한 달 사용량 기준 예상 이득 ──
-  const plan = items.map(raw => {
-    const it = curItem(raw)
-    const hqU = unitOf(it.hq), best = bestOffer(it), m = numOf(it.monthly)
-    const per = hqU != null && best ? hqU - best.u : null
-    return { it, raw, hqU, best, m, monthly: per != null && m > 0 && per > 0 ? per * m : 0 }
-  })
-  const planTotal = plan.reduce((a, p) => a + p.monthly, 0)
+  // ── 분류별 지금 가격과 한 달 예상 이득 ──
+  const asOf = month === thisMonth() ? todayStr() : `${month}-31`
+  function kindView(item, kind) {
+    const hqSrc = hqSrcFor(item, kind, asOf), hqU = hqSrc ? unitOf(at(item, hqSrc, asOf)) : null
+    const offers = kind.offers.map(o => ({ o, cur: at(item, o.id, asOf) })).map(x => ({ ...x, u: unitOf(x.cur) }))
+    const best = offers.filter(x => x.u != null).sort((a, z) => a.u - z.u)[0] || null
+    const m = numOf(kind.monthly)
+    const monthly = best && hqU != null && m > 0 && best.u < hqU ? (hqU - best.u) * m : 0
+    return { hqSrc, hqU, borrowed: !!hqSrc && hqSrc !== `hq:${kind.id}`, offers, best, m, monthly }
+  }
+  const planTotal = items.reduce((a, it) => a + it.kinds.reduce((b, k) => b + kindView(it, k).monthly, 0), 0)
+  // 바로 전 가격 (지금과 다른 마지막 기록)
+  function prevOf(item, src) {
+    const cur = at(item, src, asOf), u = unitOf(cur)
+    const p = logs.filter(l => l.itemId === item.id && l.src === src && l.date < (cur.since || '0')).sort(byDateDesc).find(l => unitOf(l) !== u)
+    if (p) return p
+    const base = baseOf(item, src)
+    return cur.since && base && unitOf(base) != null && unitOf(base) !== u ? base : null
+  }
+  // 분류 그래프: 기록이 있는 날마다 각 구매처의 1단위당 가격 (그날까지 마지막 값)
+  function priceChart(item, kind, hqSrc) {
+    const srcs = [...(hqSrc ? [hqSrc] : []), ...kind.offers.map(o => o.id)]
+    const dates = [...new Set(logs.filter(l => l.itemId === item.id && srcs.includes(l.src)).map(l => l.date))].sort()
+    if (!dates.length) return null
+    const end = month === thisMonth() && todayStr() > dates.at(-1) ? todayStr() : null
+    const series = srcs.map(s => ({ key: s, name: isHq(s) ? srcName(item, s) : offerName(kind.offers.find(o => o.id === s)) }))
+    const chartRows = (end ? [...dates, end] : dates).map(d => {
+      const r = { label: mdLabel(d) }
+      for (const s of srcs) { const u = unitOf(at(item, s, d)); if (u != null) r[s] = Math.round(u) }
+      return r
+    })
+    return { rows: chartRows, series }
+  }
 
   // ── 품목 편집 ──
-  const openEdit = it => setEdit(it ? JSON.parse(JSON.stringify(curItem(it, todayStr()))) : { id: newId(), name: '', unit: 'kg', monthly: '', hq: { price: '', qty: '', note: '' }, offers: [], isNew: true })
-  const setE = patch => setEdit(e => ({ ...e, ...patch }))
-  const setHq = patch => setEdit(e => ({ ...e, hq: { ...e.hq, ...patch } }))
-  const setOffer = (id, patch) => setEdit(e => ({ ...e, offers: e.offers.map(o => o.id === id ? { ...o, ...patch } : o) }))
+  const blankKind = () => ({ id: newId(), name: '', monthly: '', hq: { price: '', qty: '', note: '' }, offers: [] })
+  const blankOffer = () => ({ id: newId(), vendor: '', price: '', qty: '', prep: '', note: '' })
+  function openEdit(it) {
+    if (!it) return setEdit({ id: newId(), name: '', unit: 'kg', kinds: [blankKind()], isNew: true })
+    const today = todayStr()
+    setEdit({ id: it.id, name: it.name, unit: it.unit, kinds: it.kinds.map(k => {
+      const h = at(it, `hq:${k.id}`, today)
+      return {
+        ...k, hq: { ...k.hq, price: h.price ?? '', qty: h.qty ?? '' },
+        offers: k.offers.map(o => { const c = at(it, o.id, today); return { ...o, price: c.price ?? '', qty: c.qty ?? '' } }),
+      }
+    }) })
+  }
+  const setK = (kid, patch) => setEdit(e => ({ ...e, kinds: e.kinds.map(k => k.id === kid ? { ...k, ...patch } : k) }))
+  const setKHq = (kid, patch) => setEdit(e => ({ ...e, kinds: e.kinds.map(k => k.id === kid ? { ...k, hq: { ...k.hq, ...patch } } : k) }))
+  const setO = (kid, oid, patch) => setEdit(e => ({ ...e, kinds: e.kinds.map(k => k.id === kid ? { ...k, offers: k.offers.map(o => o.id === oid ? { ...o, ...patch } : o) } : k) }))
+  function moveOffer(fromKid, oid, toKid) {
+    setEdit(e => {
+      const o = e.kinds.find(k => k.id === fromKid).offers.find(x => x.id === oid)
+      return { ...e, kinds: e.kinds.map(k => k.id === fromKid ? { ...k, offers: k.offers.filter(x => x.id !== oid) } : k.id === toKid ? { ...k, offers: [...k.offers, o] } : k) }
+    })
+  }
   async function saveEdit() {
     const e = edit
     if (!e.name.trim()) return alert('품목 이름을 넣어 주세요')
-    const old = itemOf(e.id), oldCur = old ? curItem(old, todayStr()) : null
+    if (e.kinds.length > 1 && e.kinds.some(k => !k.name.trim())) return alert('분류가 둘 이상이면 분류마다 이름을 넣어 주세요 (예: 깐 양파, 피양파)')
+    const old = itemOf(e.id), today = todayStr()
     const clean = {
-      id: e.id, name: e.name.trim(), unit: (e.unit || 'kg').trim(), monthly: e.monthly === '' ? '' : numOf(e.monthly),
-      hq: { price: numOf(e.hq.price), qty: numOf(e.hq.qty), note: e.hq.note || '' },
-      offers: e.offers.filter(o => o.vendor || o.kind || numOf(o.price)).map(o =>
-        ({ id: o.id, vendor: o.vendor || '', kind: o.kind || '', price: numOf(o.price), qty: numOf(o.qty), prep: o.prep || '', note: o.note || '' })),
+      id: e.id, name: e.name.trim(), unit: (e.unit || 'kg').trim(),
+      kinds: e.kinds.map(k => ({
+        id: k.id, name: k.name.trim(), monthly: k.monthly === '' ? '' : numOf(k.monthly),
+        hq: { price: numOf(k.hq.price) || '', qty: numOf(k.hq.qty) || '', note: k.hq.note || '' },
+        offers: k.offers.filter(o => o.vendor || numOf(o.price)).map(o => ({ id: o.id, vendor: o.vendor || '', price: numOf(o.price), qty: numOf(o.qty), prep: o.prep || '', note: o.note || '' })),
+      })),
     }
     // 바뀐 가격은 오늘 날짜 기록으로도 남겨 그래프에 이어지게
-    const changed = [{ src: 'hq', v: clean.hq }, ...clean.offers.map(o => ({ src: o.id, v: o }))]
-      .filter(({ src, v }) => v.price > 0 && v.qty > 0 && (() => { const c = oldCur && baseOf(oldCur, src); return !c || numOf(c.price) !== v.price || numOf(c.qty) !== v.qty })())
-      .map(({ src, v }) => ({ itemId: clean.id, src, price: v.price, qty: v.qty }))
+    const changed = []
+    for (const k of clean.kinds) for (const [src, v] of [[`hq:${k.id}`, k.hq], ...k.offers.map(o => [o.id, o])]) {
+      if (!(numOf(v.price) > 0 && numOf(v.qty) > 0)) continue
+      const c = old ? at(old, src, today) : null
+      if (!c || numOf(c.price) !== numOf(v.price) || numOf(c.qty) !== numOf(v.qty)) changed.push({ itemId: clean.id, src, price: numOf(v.price), qty: numOf(v.qty) })
+    }
     const next = old ? items.map(i => i.id === e.id ? clean : i) : [...items, clean]
     if (!await saveItems(next)) return
-    if (changed.length) { try { await writeLogs(todayStr(), changed) } catch (err) { console.error(err) } }
+    if (changed.length) { try { await writeLogs(today, changed) } catch (err) { console.error(err) } }
     setEdit(null)
   }
   async function removeItem(it) {
-    if (!window.confirm(`${it.name} 품목을 지울까요? 이미 적은 구매 기록은 남지만 본사 기준 계산에서 빠져요.`)) return
+    if (!window.confirm(`${it.name} 품목을 지울까요? 이미 적은 기록은 남지만 계산에서 빠져요.`)) return
     await saveItems(items.filter(i => i.id !== it.id))
   }
   async function moveItem(it, dir) {
@@ -257,21 +378,9 @@ export default function ConsumptionAnalysis() {
     await saveItems(next)
   }
 
-  // 품목 그래프: 기록이 있는 날마다 각 구매처의 1단위당 가격 (그날까지 마지막 값)
-  function priceChart(item) {
-    const dates = [...new Set(logs.filter(l => l.itemId === item.id).map(l => l.date))].sort()
-    if (!dates.length) return null
-    const end = month === thisMonth() && todayStr() > dates.at(-1) ? todayStr() : null
-    const all = end ? [...dates, end] : dates
-    const series = [{ key: 'hq', name: '본사' }, ...(item.offers || []).map(o => ({ key: o.id, name: offerName(o) }))]
-    const rows = all.map(d => {
-      const r = { label: mdLabel(d) }
-      for (const sr of series) { const u = unitOf(at(item, sr.key, d)); if (u != null) r[sr.key] = Math.round(u) }
-      return r
-    })
-    return { rows, series }
-  }
   const unitWon = (u, unit) => u == null ? '—' : `${Math.round(u).toLocaleString('ko-KR')}원/${unit}`
+  const kindOpts = it => (it?.kinds || []).map(k => ({ value: k.id, label: kindLabel(k) }))
+  const fPrice = fItem && fSrc ? unitOf(at(fItem, fSrc, form.date)) : null
 
   return (
     <AstryxPage>
@@ -293,7 +402,7 @@ export default function ConsumptionAnalysis() {
             total={<LedgerRow strong label={sumGain >= 0 ? '내가 더 가져간 돈' : '본사보다 더 낸 돈'} text={signWon(sumGain)} tone={sumGain < 0 ? 'bad' : undefined}/>}
           />
         )}
-        {planTotal > 0 && <Text type="supporting" color="secondary">한 달 사용량을 적은 품목을 모두 가장 싼 곳에서 사면 한 달에 약 {won(planTotal)} (1년 약 {won(planTotal * 12)}) 아낄 수 있어요.</Text>}
+        {planTotal > 0 && <Text type="supporting" color="secondary">한 달 사용량을 적은 분류를 모두 가장 싼 곳에서 사면 한 달에 약 {won(planTotal)} (1년 약 {won(planTotal * 12)}) 아낄 수 있어요.</Text>}
         {Object.keys(history).length > 0 && (
           <HStack gap={2} wrap="wrap">
             {Object.entries(history).sort().map(([m, g]) => <Badge key={m} variant={g >= 0 ? 'success' : 'error'} label={`${+m.slice(5)}월 ${signWon(g)}`}/>)}
@@ -305,37 +414,36 @@ export default function ConsumptionAnalysis() {
         {items.length === 0 ? <Text color="secondary">먼저 아래에서 품목을 추가해 주세요.</Text> : (
           <Card variant="muted">
             <VStack gap={2}>
+              {form.editId && <HStack><Badge variant="warning" label="기록 고치는 중"/></HStack>}
               <HStack gap={2} wrap="wrap" vAlign="end">
-                <DateInput label="날짜" value={form.date} onChange={v => setForm(f => ({ ...f, date: v || '' }))}/>
-                <Selector label="품목" value={form.itemId} onChange={v => setForm(f => ({ ...f, itemId: v, src: 'hq', amount: f.amountTouched ? f.amount : suggest(itemOf(v), 'hq', f.qty) }))}
-                  options={items.map(i => ({ value: i.id, label: i.name }))}/>
-                <Selector label="어디서" value={form.src} onChange={v => setForm(f => ({ ...f, src: v, amount: f.amountTouched ? f.amount : suggest(fItem, v, f.qty) }))}
-                  options={[{ value: 'hq', label: '본사' }, ...(fItem?.offers || []).map(o => ({ value: o.id, label: offerName(o) }))]}/>
+                <DateInput label="날짜" value={form.date} onChange={v => patchForm({ date: v || '' })}/>
+                <Selector label="품목" value={form.itemId} onChange={v => patchForm({ itemId: v, kindId: itemOf(v)?.kinds[0]?.id || '', src: '' })} options={items.map(i => ({ value: i.id, label: i.name }))}/>
+                {fItem?.kinds.length > 1 && <Selector label="분류" value={fKind?.id || ''} onChange={v => patchForm({ kindId: v, src: '' })} options={kindOpts(fItem)}/>}
+                <Selector label="어디서" value={fSrc} onChange={v => patchForm({ src: v })} options={fSrcOpts}/>
               </HStack>
               <HStack gap={2} wrap="wrap" vAlign="end">
-                <TextInput label={`수량 (${fItem?.unit || ''})`} inputMode="decimal" width={120} value={form.qty} onChange={v => setFormQty(qtyIn(v))}/>
-                <TextInput label="낸 금액" inputMode="numeric" width={150} value={moneyShow(form.amount)} onChange={v => setForm(f => ({ ...f, amount: moneyIn(v), amountTouched: true }))} onEnter={addBuy}/>
-                <Button variant="primary" label="기록" isDisabled={busy} onClick={addBuy}/>
+                <TextInput label={`수량 (${fItem?.unit || ''})`} inputMode="decimal" width={120} value={form.qty} onChange={v => patchForm({ qty: qtyIn(v) })}/>
+                <TextInput label="낸 금액" inputMode="numeric" width={150} value={moneyShow(form.amount)} onChange={v => setForm(f => ({ ...f, amount: moneyIn(v), amountTouched: true }))} onEnter={saveBuy}/>
+                <Button variant="primary" label={form.editId ? '고친 내용 저장' : '기록'} isDisabled={busy} onClick={saveBuy}/>
+                {form.editId && <Button variant="ghost" label="취소" onClick={resetForm}/>}
               </HStack>
-              {fItem && unitOf(srcPrice(fItem)) != null && <Text type="supporting" color="secondary">금액은 적어 둔 가격({unitWon(unitOf(srcPrice(fItem)), fItem.unit)})으로 채워져요. 실제로 낸 금액이 다르면 고쳐 주세요.</Text>}
+              {fPrice != null && !form.amountTouched && <Text type="supporting" color="secondary">금액은 그날 가격({unitWon(fPrice, fItem.unit)})으로 채워져요. 실제로 낸 금액이 다르면 고쳐 주세요.</Text>}
             </VStack>
           </Card>
         )}
         {rows.length > 0 && (
           <List hasDividers edge="flush">
-            {rows.map(r => {
-              const src = r.b.src === 'hq' ? '본사' : offerName(r.item?.offers?.find(o => o.id === r.b.src) || { vendor: '지운 구매처' })
-              return (
-                <ListItem key={r.b.id}
-                  label={<Text weight="semibold">{r.item?.name || '지운 품목'} {fmtQty(r.qty)}{r.item?.unit || ''} <Text color="secondary">· {src}</Text></Text>}
-                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{+r.b.date.slice(5,7)}/{+r.b.date.slice(8)} · {won(r.amount)}{r.hqCost != null && r.b.src !== 'hq' ? ` · 본사였다면 ${won(r.hqCost)}` : ''}{r.missed > 0 ? ` · 가장 싼 곳이었다면 ${won(r.amount - r.missed)}` : ''}</Text>}
-                  endContent={<HStack gap={1} vAlign="center">
-                    {r.b.src !== 'hq' && r.gain != null && <Badge variant={r.gain >= 0 ? 'success' : 'error'} label={signWon(r.gain)}/>}
-                    {r.missed > 0 && <Badge variant="warning" label={`${won(r.missed)} 더 냄`}/>}
-                    <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeBuy(r.b.id)}/>
-                  </HStack>}/>
-              )
-            })}
+            {rows.map(r => (
+              <ListItem key={r.b.id}
+                label={<Text weight="semibold">{r.item?.name || '지운 품목'} {fmtQty(r.qty)}{r.item?.unit || ''} <Text color="secondary">· {r.item ? srcName(r.item, r.b.src) : ''}</Text></Text>}
+                description={<Text type="supporting" color="secondary" hasTabularNumbers>{mdLabel(r.b.date)} · {won(r.amount)}{r.hqCost != null && !isHq(r.b.src) ? ` · 본사였다면 ${won(r.hqCost)}` : ''}{r.missed > 0 ? ` · 가장 싼 곳이었다면 ${won(r.amount - r.missed)}` : ''}</Text>}
+                endContent={<HStack gap={1} vAlign="center" wrap="wrap">
+                  {!isHq(r.b.src) && r.gain != null && <Badge variant={r.gain >= 0 ? 'success' : 'error'} label={signWon(r.gain)}/>}
+                  {r.missed > 0 && <Badge variant="warning" label={`${won(r.missed)} 더 냄`}/>}
+                  <Button size="sm" variant="ghost" label="수정" isDisabled={busy} onClick={() => editBuy(r.b)}/>
+                  <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeBuy(r.b.id)}/>
+                </HStack>}/>
+            ))}
           </List>
         )}
       </LedgerCard>
@@ -349,35 +457,29 @@ export default function ConsumptionAnalysis() {
               <Text type="supporting" color="secondary">가격이 바뀐 날 고쳐서 저장하면 그날부터 그 가격으로 계산하고 그래프에 남아요. 바뀐 칸만 저장돼요.</Text>
               <HStack gap={2} wrap="wrap" vAlign="end">
                 <DateInput label="날짜" value={daily.date} onChange={v => setDaily(d => ({ ...d, date: v || '', vals: {} }))}/>
-                <Selector label="품목" value={daily.itemId} onChange={v => setDaily(d => ({ ...d, itemId: v, vals: {} }))} options={items.map(i => ({ value: i.id, label: i.name }))}/>
+                <Selector label="품목" value={daily.itemId} onChange={v => setDaily(d => ({ ...d, itemId: v, kindId: itemOf(v)?.kinds[0]?.id || '', vals: {} }))} options={items.map(i => ({ value: i.id, label: i.name }))}/>
+                {dItem?.kinds.length > 1 && <Selector label="분류" value={dKind?.id || ''} onChange={v => setDaily(d => ({ ...d, kindId: v, vals: {} }))} options={kindOpts(dItem)}/>}
               </HStack>
               {dSources.map(x => (
                 <HStack key={x.src} gap={2} wrap="wrap" vAlign="end">
-                  <TextInput label={`${x.name} 가격`} inputMode="numeric" width={150} value={moneyShow(moneyIn(dVal(x.src, 'price')))} onChange={v => setDVal(x.src, 'price', moneyIn(v))} onEnter={saveDaily}/>
+                  <TextInput label={`${x.name} 가격`} isOptional={isHq(x.src)} inputMode="numeric" width={150} value={moneyShow(moneyIn(dVal(x.src, 'price')))} onChange={v => setDVal(x.src, 'price', moneyIn(v))} onEnter={saveDaily}/>
                   <TextInput label={`수량 (${dItem.unit})`} inputMode="decimal" width={100} value={dVal(x.src, 'qty')} onChange={v => setDVal(x.src, 'qty', qtyIn(v))}/>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>{x.o?.since ? `${mdLabel(x.o.since)}부터 이 가격` : '처음 적어 둔 가격'}</Text>
+                  <Text type="supporting" color="secondary" hasTabularNumbers>{x.o?.since ? `${mdLabel(x.o.since)}부터 이 가격` : numOf(x.o?.price) ? '처음 적어 둔 가격' : isHq(x.src) ? '본사에 없으면 비워 두기' : ''}</Text>
                 </HStack>
               ))}
               <HStack><Button variant="primary" label="가격 저장" isDisabled={busy} onClick={saveDaily}/></HStack>
             </VStack>
           </Card>
         )}
-        {plan.map(({ it, raw, hqU, best, m, monthly }, idx) => {
-          const data = [
-            { id: 'hq', name: '본사', kind: it.hq?.note || '', price: it.hq?.price, qty: it.hq?.qty, u: hqU, prep: '', prev: prevOf(raw, 'hq') },
-            ...(it.offers || []).map(o => ({ id: o.id, name: o.vendor || '구매처', kind: o.kind, price: o.price, qty: o.qty, u: unitOf(o), prep: [o.prep, o.note].filter(Boolean).join(' · '), prev: prevOf(raw, o.id) })),
-          ]
-          const chart = priceChart(raw)
-          const myLogs = logs.filter(l => l.itemId === raw.id).sort((a, b) => a.date < b.date ? 1 : -1)
+        {items.map((it, idx) => {
+          const myLogs = logs.filter(l => l.itemId === it.id).sort(byDateDesc)
           return (
             <Card key={it.id} variant="muted">
-              <VStack gap={2}>
+              <VStack gap={3}>
                 <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <Text type="large" weight="bold">{it.name}</Text>
-                    {best && hqU != null && best.u < hqU && <Badge variant="success" label={`가장 싼 곳 ${Math.round((1 - best.u / hqU) * 100)}% 쌈`}/>}
-                    {best && hqU != null && best.u >= hqU && <Badge variant="neutral" label="본사가 가장 쌈"/>}
-                    {hqU == null && <Badge variant="warning" label="본사 가격 없음"/>}
+                    {it.kinds.length > 1 && <Text type="supporting" color="secondary">{it.kinds.map(kindLabel).join(' · ')}</Text>}
                   </HStack>
                   <HStack gap={1}>
                     <Button size="sm" variant="ghost" label="위로" isDisabled={busy || idx === 0} onClick={() => moveItem(it, -1)}/>
@@ -386,47 +488,82 @@ export default function ConsumptionAnalysis() {
                     <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeItem(it)}/>
                   </HStack>
                 </HStack>
-                <VStack gap={0} isScrollable>
-                  <Table data={data} idKey="id" density="compact" columns={[
-                    { key: 'name', header: '구매처', renderCell: r => <VStack gap={0}><Text weight={r.id === 'hq' ? 'bold' : 'semibold'}>{r.name}</Text>{r.kind && <Text type="supporting" color="secondary">{r.kind}</Text>}</VStack> },
-                    { key: 'price', header: '가격', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{numOf(r.price) ? `${won(r.price)} / ${fmtQty(numOf(r.qty))}${it.unit}` : '—'}</Text>{r.prev && <Text type="supporting" color="secondary" hasTabularNumbers>전에 {won(r.prev.price)} / {fmtQty(numOf(r.prev.qty))}{it.unit}</Text>}</VStack> },
-                    { key: 'u', header: `1${it.unit}당`, renderCell: r => <Text weight={best && r.id !== 'hq' && best.o.id === r.id ? 'bold' : 'normal'} color={best && r.id !== 'hq' && best.o.id === r.id ? 'accent' : 'primary'} hasTabularNumbers>{unitWon(r.u, it.unit)}</Text> },
-                    { key: 'diff', header: '본사 대비', renderCell: r => r.id === 'hq' || r.u == null || hqU == null ? <Text color="secondary">기준</Text>
-                      : <Text color={r.u < hqU ? 'primary' : 'accent'} hasTabularNumbers>{r.u < hqU ? '−' : '+'}{Math.round(Math.abs(hqU - r.u)).toLocaleString('ko-KR')}원 ({Math.round(Math.abs(1 - r.u / hqU) * 100)}% {r.u < hqU ? '쌈' : '비쌈'})</Text> },
-                    { key: 'prep', header: '손질·메모', renderCell: r => <Text type="supporting" color="secondary">{r.prep || ''}</Text> },
-                  ]}/>
-                </VStack>
-                {chart && (
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary">1{it.unit}당 가격 흐름 (최근 6달, 적은 날마다 바뀜)</Text>
-                    <ResponsiveContainer width="100%" height={200}>
-                      <LineChart data={chart.rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                        <CartesianGrid stroke="var(--color-border)" vertical={false}/>
-                        <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} minTickGap={16}/>
-                        <YAxis tick={{ fontSize: 10, fill: 'var(--color-text-secondary)' }} tickFormatter={v => v.toLocaleString('ko-KR')} width={52} tickLine={false} axisLine={false} domain={['auto', 'auto']}/>
-                        <Tooltip formatter={(v, n) => [`${Math.round(v).toLocaleString('ko-KR')}원/${it.unit}`, n]} contentStyle={{ background: 'var(--color-background-card)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}/>
-                        <Legend wrapperStyle={{ fontSize: 11 }}/>
-                        {chart.series.map((sr, k) => <Line key={sr.key} type="stepAfter" dataKey={sr.key} name={sr.name} stroke={sr.key === 'hq' ? 'var(--color-text-secondary)' : SERIES[(k - 1) % SERIES.length]} strokeDasharray={sr.key === 'hq' ? '5 3' : undefined} strokeWidth={sr.key === 'hq' ? 2 : 2.5} dot={{ r: 2.5 }} connectNulls isAnimationActive={false}/>)}
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </VStack>
-                )}
+                {it.kinds.map((k, ki) => {
+                  const v = kindView(it, k)
+                  const hqRow = v.hqSrc ? { id: v.hqSrc, name: v.borrowed ? srcName(it, v.hqSrc) : '본사', note: v.borrowed ? '비교 기준' : (k.hq?.note || ''), cur: at(it, v.hqSrc, asOf), u: v.hqU, prep: '', prev: v.borrowed ? null : prevOf(it, v.hqSrc) } : null
+                  const data = [...(hqRow ? [hqRow] : []), ...v.offers.map(x => ({ id: x.o.id, name: offerName(x.o), note: '', cur: x.cur, u: x.u, prep: [x.o.prep, x.o.note].filter(Boolean).join(' · '), prev: prevOf(it, x.o.id) }))]
+                  const chart = priceChart(it, k, v.hqSrc)
+                  return (
+                    <VStack key={k.id} gap={2}>
+                      {ki > 0 && <Divider/>}
+                      {(it.kinds.length > 1 || k.name) && (
+                        <HStack gap={2} vAlign="center" wrap="wrap">
+                          <Text weight="bold">{kindLabel(k)}</Text>
+                          {v.best && v.hqU != null && v.best.u < v.hqU && <Badge variant="success" label={`가장 싼 곳 ${Math.round((1 - v.best.u / v.hqU) * 100)}% 쌈`}/>}
+                          {v.best && v.hqU != null && v.best.u >= v.hqU && <Badge variant="neutral" label="본사가 가장 쌈"/>}
+                          {v.hqU == null && <Badge variant="warning" label="비교할 본사 가격 없음"/>}
+                        </HStack>
+                      )}
+                      {data.length === 0 ? <Text type="supporting" color="secondary">수정에서 가격을 적어 주세요.</Text> : (
+                        <VStack gap={0} isScrollable>
+                          <Table data={data} idKey="id" density="compact" columns={[
+                            { key: 'name', header: '구매처', renderCell: r => <VStack gap={0}><Text weight={isHq(r.id) ? 'bold' : 'semibold'}>{r.name}</Text>{r.note && <Text type="supporting" color="secondary">{r.note}</Text>}</VStack> },
+                            { key: 'price', header: '가격', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{numOf(r.cur?.price) ? `${won(r.cur.price)} / ${fmtQty(numOf(r.cur.qty))}${it.unit}` : '—'}</Text>{r.prev && <Text type="supporting" color="secondary" hasTabularNumbers>전에 {won(r.prev.price)} / {fmtQty(numOf(r.prev.qty))}{it.unit}</Text>}</VStack> },
+                            { key: 'u', header: `1${it.unit}당`, renderCell: r => { const top = v.best && v.best.o.id === r.id; return <Text weight={top ? 'bold' : 'normal'} color={top ? 'accent' : 'primary'} hasTabularNumbers>{unitWon(r.u, it.unit)}</Text> } },
+                            { key: 'diff', header: '본사 대비', renderCell: r => isHq(r.id) || r.u == null || v.hqU == null ? <Text color="secondary">{isHq(r.id) ? '기준' : '—'}</Text>
+                              : <Text color={r.u < v.hqU ? 'primary' : 'accent'} hasTabularNumbers>{r.u < v.hqU ? '−' : '+'}{Math.round(Math.abs(v.hqU - r.u)).toLocaleString('ko-KR')}원 ({Math.round(Math.abs(1 - r.u / v.hqU) * 100)}% {r.u < v.hqU ? '쌈' : '비쌈'})</Text> },
+                            { key: 'prep', header: '손질·메모', renderCell: r => <Text type="supporting" color="secondary">{r.prep || ''}</Text> },
+                          ]}/>
+                        </VStack>
+                      )}
+                      {chart && (
+                        <VStack gap={1}>
+                          <Text type="supporting" color="secondary">1{it.unit}당 가격 흐름 (최근 6달, 적은 날마다 바뀜)</Text>
+                          <ResponsiveContainer width="100%" height={190}>
+                            <LineChart data={chart.rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                              <CartesianGrid stroke="var(--color-border)" vertical={false}/>
+                              <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} minTickGap={16}/>
+                              <YAxis tick={{ fontSize: 10, fill: 'var(--color-text-secondary)' }} tickFormatter={n => n.toLocaleString('ko-KR')} width={52} tickLine={false} axisLine={false} domain={['auto', 'auto']}/>
+                              <Tooltip formatter={(n, name) => [`${Math.round(n).toLocaleString('ko-KR')}원/${it.unit}`, name]} contentStyle={{ background: 'var(--color-background-card)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}/>
+                              <Legend wrapperStyle={{ fontSize: 11 }}/>
+                              {chart.series.map((sr, n) => <Line key={sr.key} type="stepAfter" dataKey={sr.key} name={sr.name} stroke={isHq(sr.key) ? 'var(--color-text-secondary)' : SERIES[(v.hqSrc ? n - 1 : n) % SERIES.length]} strokeDasharray={isHq(sr.key) ? '5 3' : undefined} strokeWidth={isHq(sr.key) ? 2 : 2.5} dot={{ r: 2.5 }} connectNulls isAnimationActive={false}/>)}
+                            </LineChart>
+                          </ResponsiveContainer>
+                        </VStack>
+                      )}
+                      <Text type="supporting" color="secondary">{v.m > 0
+                        ? `한 달 ${fmtQty(v.m)}${it.unit} 쓰면 ${v.monthly > 0 ? `가장 싼 곳(${offerName(v.best.o)})으로 한 달 약 ${won(v.monthly)} 아껴요` : '본사보다 싼 곳이 없어요'}`
+                        : '수정에서 한 달 사용량을 적으면 한 달 예상 이득이 나와요.'}</Text>
+                    </VStack>
+                  )
+                })}
                 {myLogs.length > 0 && (
                   <details>
-                    <summary><Text type="supporting" color="secondary">가격 기록 {myLogs.length}건</Text></summary>
+                    <summary><Text type="supporting" color="secondary">가격 기록 {myLogs.length}건 (수정·삭제)</Text></summary>
                     <List hasDividers edge="flush">
-                      {myLogs.map(l => (
+                      {myLogs.map(l => logEdit?.id === l.id ? (
+                        <ListItem key={l.id} label={<VStack gap={2}>
+                          <Text weight="semibold">{srcName(it, l.src)}</Text>
+                          <HStack gap={2} wrap="wrap" vAlign="end">
+                            <DateInput label="날짜" value={logEdit.date} onChange={d => setLogEdit(x => ({ ...x, date: d || '' }))}/>
+                            <TextInput label="가격" inputMode="numeric" width={130} value={moneyShow(logEdit.price)} onChange={p => setLogEdit(x => ({ ...x, price: moneyIn(p) }))}/>
+                            <TextInput label={`수량 (${it.unit})`} inputMode="decimal" width={90} value={logEdit.qty} onChange={q => setLogEdit(x => ({ ...x, qty: qtyIn(q) }))}/>
+                            <Button size="sm" variant="primary" label="저장" isDisabled={busy} onClick={() => saveLogEdit(l)}/>
+                            <Button size="sm" variant="ghost" label="취소" onClick={() => setLogEdit(null)}/>
+                          </HStack>
+                        </VStack>}/>
+                      ) : (
                         <ListItem key={l.id}
-                          label={<Text hasTabularNumbers>{mdLabel(l.date)} · {l.src === 'hq' ? '본사' : offerName(raw.offers?.find(o => o.id === l.src) || { vendor: '지운 구매처' })}</Text>}
+                          label={<Text hasTabularNumbers>{mdLabel(l.date)} · {srcName(it, l.src)}</Text>}
                           description={<Text type="supporting" color="secondary" hasTabularNumbers>{won(l.price)} / {fmtQty(numOf(l.qty))}{it.unit} = {unitWon(unitOf(l), it.unit)}</Text>}
-                          endContent={<Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeLog(l)}/>}/>
+                          endContent={<HStack gap={1}>
+                            <Button size="sm" variant="ghost" label="수정" isDisabled={busy} onClick={() => setLogEdit({ id: l.id, date: l.date, price: String(l.price), qty: String(l.qty) })}/>
+                            <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeLog(l)}/>
+                          </HStack>}/>
                       ))}
                     </List>
                   </details>
                 )}
-                {m > 0
-                  ? <Text type="supporting" color="secondary">한 달 {fmtQty(m)}{it.unit} 쓰면 {monthly > 0 ? `가장 싼 곳(${offerName(best.o)})으로 한 달 약 ${won(monthly)} 아껴요` : '본사보다 싼 곳이 없어요'}</Text>
-                  : <Text type="supporting" color="secondary">수정에서 한 달 사용량을 적으면 한 달 예상 이득이 나와요.</Text>}
               </VStack>
             </Card>
           )
@@ -435,44 +572,57 @@ export default function ConsumptionAnalysis() {
       </>}
 
       {edit && (
-        <Dialog isOpen onOpenChange={o => { if (!o) setEdit(null) }} width={640} maxHeight="90dvh" purpose="form">
+        <Dialog isOpen onOpenChange={o => { if (!o) setEdit(null) }} width={680} maxHeight="90dvh" purpose="form">
           <DialogLayout header={<DialogHeader title={edit.isNew ? '품목 추가' : `${edit.name} 수정`} onOpenChange={o => { if (!o) setEdit(null) }}/>}
             content={<LayoutContent padding={0}>
           <VStack gap={3} padding={4}>
             <HStack gap={2} wrap="wrap">
-              <TextInput label="품목" placeholder="양파" width={160} value={edit.name} onChange={v => setE({ name: v })}/>
-              <TextInput label="단위" placeholder="kg" width={90} value={edit.unit} onChange={v => setE({ unit: v })}/>
-              <TextInput label={`한 달 사용량 (${edit.unit || ''})`} isOptional inputMode="decimal" width={150} value={String(edit.monthly ?? '')} onChange={v => setE({ monthly: qtyIn(v) })}/>
+              <TextInput label="품목" placeholder="양파" width={160} value={edit.name} onChange={v => setEdit(e => ({ ...e, name: v }))}/>
+              <TextInput label="단위" placeholder="kg" width={90} value={edit.unit} onChange={v => setEdit(e => ({ ...e, unit: v }))}/>
             </HStack>
-            <Card variant="muted">
-              <VStack gap={2}>
-                <Text weight="bold">본사 가격 (기준)</Text>
-                <HStack gap={2} wrap="wrap">
-                  <TextInput label="가격" inputMode="numeric" width={130} value={moneyShow(edit.hq.price)} onChange={v => setHq({ price: moneyIn(v) })}/>
-                  <TextInput label={`수량 (${edit.unit || ''})`} inputMode="decimal" width={110} value={String(edit.hq.qty ?? '')} onChange={v => setHq({ qty: qtyIn(v) })}/>
-                  <TextInput label="상태·메모" isOptional placeholder="깐 양파" width={160} value={edit.hq.note || ''} onChange={v => setHq({ note: v })}/>
-                </HStack>
-              </VStack>
-            </Card>
-            <Text weight="bold">직접 사는 곳</Text>
-            {edit.offers.map(o => (
-              <Card key={o.id} variant="muted">
-                <VStack gap={2}>
-                  <HStack gap={2} wrap="wrap">
-                    <TextInput label="구매처" placeholder="OO청과" width={140} value={o.vendor} onChange={v => setOffer(o.id, { vendor: v })}/>
-                    <TextInput label="상태" isOptional placeholder="피양파" width={110} value={o.kind} onChange={v => setOffer(o.id, { kind: v })}/>
-                    <TextInput label="가격" inputMode="numeric" width={120} value={moneyShow(o.price)} onChange={v => setOffer(o.id, { price: moneyIn(v) })}/>
-                    <TextInput label={`수량 (${edit.unit || ''})`} inputMode="decimal" width={100} value={String(o.qty ?? '')} onChange={v => setOffer(o.id, { qty: qtyIn(v) })}/>
-                  </HStack>
+            <Text type="supporting" color="secondary">분류는 깐 양파·피양파처럼 같은 품목의 종류예요. 분류에 본사 가격이 없으면 같은 품목의 다른 분류의 본사 가격과 비교해요.</Text>
+            {edit.kinds.map((k, ki) => (
+              <Card key={k.id}>
+                <VStack gap={3}>
                   <HStack gap={2} wrap="wrap" vAlign="end">
-                    <TextInput label="손질 (참고)" isOptional placeholder="직접 까야 함, 30분" width={200} value={o.prep || ''} onChange={v => setOffer(o.id, { prep: v })}/>
-                    <TextInput label="메모" isOptional placeholder="배송비 포함" width={180} value={o.note || ''} onChange={v => setOffer(o.id, { note: v })}/>
-                    <Button size="sm" variant="ghost" label="이 구매처 빼기" onClick={() => setEdit(e => ({ ...e, offers: e.offers.filter(x => x.id !== o.id) }))}/>
+                    <TextInput label={`분류 ${ki + 1}`} placeholder={ki === 0 ? '깐 양파' : '피양파'} isOptional={edit.kinds.length === 1} width={160} value={k.name} onChange={v => setK(k.id, { name: v })}/>
+                    <TextInput label={`한 달 사용량 (${edit.unit || ''})`} isOptional inputMode="decimal" width={150} value={String(k.monthly ?? '')} onChange={v => setK(k.id, { monthly: qtyIn(v) })}/>
+                    {edit.kinds.length > 1 && <Button size="sm" variant="ghost" label="이 분류 빼기" onClick={() => {
+                      if ((k.offers.length || numOf(k.hq.price)) && !window.confirm(`${kindLabel(k)} 분류와 그 안의 구매처를 뺄까요? 이미 적은 기록은 남지만 계산에서 빠져요.`)) return
+                      setEdit(e => ({ ...e, kinds: e.kinds.filter(x => x.id !== k.id) }))
+                    }}/>}
                   </HStack>
+                  <VStack gap={1}>
+                    <Text weight="bold">본사 가격</Text>
+                    <HStack gap={2} wrap="wrap">
+                      <TextInput label="가격" isOptional inputMode="numeric" width={130} value={moneyShow(k.hq.price)} onChange={v => setKHq(k.id, { price: moneyIn(v) })}/>
+                      <TextInput label={`수량 (${edit.unit || ''})`} inputMode="decimal" width={110} value={String(k.hq.qty ?? '')} onChange={v => setKHq(k.id, { qty: qtyIn(v) })}/>
+                      <TextInput label="메모" isOptional width={160} value={k.hq.note || ''} onChange={v => setKHq(k.id, { note: v })}/>
+                    </HStack>
+                  </VStack>
+                  <Text weight="bold">직접 사는 곳</Text>
+                  {k.offers.map(o => (
+                    <Card key={o.id} variant="muted">
+                      <VStack gap={2}>
+                        <HStack gap={2} wrap="wrap">
+                          <TextInput label="구매처" placeholder="OO청과" width={150} value={o.vendor} onChange={v => setO(k.id, o.id, { vendor: v })}/>
+                          <TextInput label="가격" inputMode="numeric" width={120} value={moneyShow(o.price)} onChange={v => setO(k.id, o.id, { price: moneyIn(v) })}/>
+                          <TextInput label={`수량 (${edit.unit || ''})`} inputMode="decimal" width={100} value={String(o.qty ?? '')} onChange={v => setO(k.id, o.id, { qty: qtyIn(v) })}/>
+                        </HStack>
+                        <HStack gap={2} wrap="wrap" vAlign="end">
+                          <TextInput label="손질 (참고)" isOptional placeholder="직접 까야 함, 30분" width={180} value={o.prep || ''} onChange={v => setO(k.id, o.id, { prep: v })}/>
+                          <TextInput label="메모" isOptional placeholder="배송비 포함" width={160} value={o.note || ''} onChange={v => setO(k.id, o.id, { note: v })}/>
+                          {edit.kinds.length > 1 && <Selector label="분류 옮기기" size="sm" value={k.id} onChange={to => to && to !== k.id && moveOffer(k.id, o.id, to)} options={edit.kinds.map(x => ({ value: x.id, label: x.name || '이름 없음' }))}/>}
+                          <Button size="sm" variant="ghost" label="이 구매처 빼기" onClick={() => setK(k.id, { offers: k.offers.filter(x => x.id !== o.id) })}/>
+                        </HStack>
+                      </VStack>
+                    </Card>
+                  ))}
+                  <HStack><Button size="sm" label="+ 구매처" onClick={() => setK(k.id, { offers: [...k.offers, blankOffer()] })}/></HStack>
                 </VStack>
               </Card>
             ))}
-            <HStack><Button size="sm" label="+ 구매처" onClick={() => setEdit(e => ({ ...e, offers: [...e.offers, { id: newId(), vendor: '', kind: '', price: '', qty: '', prep: '', note: '' }] }))}/></HStack>
+            <HStack><Button label="+ 분류" onClick={() => setEdit(e => ({ ...e, kinds: [...e.kinds, blankKind()] }))}/></HStack>
             <Text type="supporting" color="secondary">여기서 가격을 바꾸면 오늘 날짜의 가격 기록으로도 남아요. 날마다 바뀌는 가격은 '오늘 가격 적기'에서 적는 게 편해요.</Text>
             <HStack gap={2}>
               <Button variant="primary" label="저장" isDisabled={busy} onClick={saveEdit}/>
