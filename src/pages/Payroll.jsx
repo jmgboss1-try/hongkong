@@ -159,7 +159,21 @@ useEffect(() => {
   setEditOwner(ownerConfig)
 }, [ownerConfig])
 
-  function handlePrint() { window.print() }
+  // 저장·인쇄: 보고서 본문만 그림으로 떠서 한 장으로 (브라우저 인쇄는 앱 화면 폭 때문에 나뉘고 잘림)
+  const [saving, setSaving] = useState('')
+  async function exportReport(kind) {
+    const el = document.getElementById('tax-report-print')
+    if (!el) return
+    setSaving(kind)
+    try {
+      const { saveAsPdf, saveAsImage, printDoc } = await import('../lib/exportDoc')
+      const name = `임금내역_${month}`
+      if (kind === 'pdf') await saveAsPdf(el, name)
+      else if (kind === 'img') await saveAsImage(el, name)
+      else await printDoc(el)
+    } catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setSaving('')
+  }
 
   const rows = employees.map(emp => {
     const p       = payroll[emp.uid]
@@ -220,17 +234,19 @@ useEffect(() => {
             </div>
             <div style={{fontSize:11,color:'#666',marginTop:2}}>세무사 제출용</div>
           </div>
-          <div style={{display:'flex',gap:8}}>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
             <button onClick={()=>setShowOwnerConfig(v=>!v)}
               style={{background:'#e8f4fd',border:'1px solid #aac',color:'#336',
                 borderRadius:6,padding:'6px 12px',fontSize:11,cursor:'pointer',fontFamily:'inherit'}}>
               내 급여 설정
             </button>
-            <button onClick={handlePrint}
-              style={{background:'#1a56db',color:'#fff',border:'none',
-                borderRadius:6,padding:'6px 14px',fontSize:12,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}}>
-              인쇄 / 저장
-            </button>
+            {[['pdf','PDF로 저장'],['img','이미지로 저장'],['print','인쇄']].map(([k,label],i)=>(
+              <button key={k} onClick={()=>exportReport(k)} disabled={!!saving}
+                style={{background: i===0 ? '#1a56db' : '#FFFFFF', color: i===0 ? '#fff' : '#1a56db', border: i===0 ? 'none' : '1px solid #aac',
+                  borderRadius:6,padding:'6px 12px',fontSize:12,fontWeight:700,cursor: saving ? 'wait' : 'pointer',fontFamily:'inherit',opacity: saving && saving!==k ? 0.5 : 1}}>
+                {saving===k ? '만드는 중...' : label}
+              </button>
+            ))}
             <button onClick={onClose}
               style={{background:'transparent',border:'1px solid #ccc',color:'#666',
                 borderRadius:6,padding:'6px 12px',fontSize:12,cursor:'pointer',fontFamily:'inherit'}}>
