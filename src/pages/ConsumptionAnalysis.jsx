@@ -48,7 +48,8 @@ const byDateDesc = (a, z) => a.date < z.date ? 1 : a.date > z.date ? -1 : 0
 
 const CONFIG = doc(db, 'vegPrices', 'config')
 const monthDoc = ym => doc(db, 'vegPrices', ym)
-const SERIES = ['var(--color-accent)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-text-primary)', 'var(--color-error)']
+// 품목마다 한 색 (Astryx 분류색)
+const ITEM_COLORS = ['var(--color-accent)', 'var(--color-icon-blue)', 'var(--color-icon-green)', 'var(--color-icon-orange)', 'var(--color-icon-purple)', 'var(--color-icon-teal)', 'var(--color-icon-pink)', 'var(--color-icon-cyan)', 'var(--color-icon-yellow)']
 
 // 처음 열 때 넣어 두는 예시 (사장님이 말한 양파 가격)
 const SEED = [{
@@ -94,6 +95,7 @@ export default function ConsumptionAnalysis() {
   const [logEdit, setLogEdit] = useState(null) // { id, date, price, qty }
   const [chartSel, setChartSel] = useState({ itemId: '', kindId: '' })
   const [openItems, setOpenItems] = useState({}) // 품목별 가격: 펼친 품목
+  const [jTab, setJTab] = useState('buy')         // 날짜별 기록 탭: 'buy' 산 것 / 'price' 시세
 
   const monthOpts = (() => { const out = [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 23); for (let i = 0; i < 25; i++) { out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() + 1) } return out })()
 
@@ -114,7 +116,6 @@ export default function ConsumptionAnalysis() {
         setLogs(data.flatMap(d => (d.prices || []).map(normRec)))
         const first = list[0]
         setForm(f => f.itemId ? f : { ...f, itemId: first?.id || '', kindId: first?.kinds[0]?.id || '', src: '', date: month === thisMonth() ? todayStr() : `${month}-01` })
-        setChartSel(c => c.itemId ? c : { itemId: first?.id || '', kindId: first?.kinds[0]?.id || '' })
       } catch (e) { console.error(e) }
       if (!off) setLoading(false)
     })()
@@ -325,24 +326,50 @@ export default function ConsumptionAnalysis() {
     const base = baseOf(item, src)
     return cur.since && base && unitOf(base) != null && unitOf(base) !== u ? base : null
   }
-  // 시세 흐름 그래프: 기록이 있는 날마다 각 구매처의 1단위당 가격 (그날까지 마지막 값)
-  function priceChart(item, kind) {
-    if (!item || !kind) return null
-    const hqSrc = hqSrcFor(item, kind, asOf)
-    const srcs = [...(hqSrc ? [hqSrc] : []), ...kind.offers.map(o => o.id)]
-    const dates = [...new Set(logs.filter(l => l.itemId === item.id && srcs.includes(l.src)).map(l => l.date))].sort()
-    if (!dates.length) return null
+  // 시세 흐름 그래프 (모든 품목 한 장): 시세를 적었거나 산 적이 있는 구매처마다 선 하나, 품목마다 한 색, 본사는 점선.
+  // 품목(·분류)을 고르면 그 선만 진하게, 나머지는 흐리게
+  function allChart() {
+    const boughtSrc = new Set([...buys, ...Object.values(prevBuys).flat()].map(b => `${b.itemId}|${b.src}`))
+    const series = []
+    items.forEach((it, ii) => {
+      for (const k of it.kinds) {
+        const own = [`hq:${k.id}`, ...k.offers.map(o => o.id)].filter(src => logs.some(l => l.itemId === it.id && l.src === src) || boughtSrc.has(`${it.id}|${src}`))
+        if (!own.length) continue
+        const hq = hqSrcFor(it, k, asOf)
+        const srcs = [...new Set([...(hq ? [hq] : []), ...own])]
+        for (const src of srcs) {
+          if (series.some(x => x.key === `${it.id}|${src}`)) continue
+          series.push({ key: `${it.id}|${src}`, itemId: it.id, kindId: kindOfSrc(it, src)?.id, src, it, color: ITEM_COLORS[ii % ITEM_COLORS.length],
+            name: `${it.name} ${srcName(it, src)}` })
+        }
+      }
+    })
+    const dates = [...new Set(logs.filter(l => series.some(x => x.itemId === l.itemId && x.src === l.src)).map(l => l.date))].sort()
+    if (!series.length || !dates.length) return null
     const end = month === thisMonth() && todayStr() > dates.at(-1) ? todayStr() : null
-    const series = srcs.map(s => ({ key: s, name: isHq(s) ? srcName(item, s) : offerName(kind.offers.find(o => o.id === s)) }))
     const chartRows = (end ? [...dates, end] : dates).map(d => {
       const r = { label: mdLabel(d) }
-      for (const s of srcs) { const u = unitOf(at(item, s, d)); if (u != null) r[s] = Math.round(u) }
+      for (const x of series) { const u = unitOf(at(x.it, x.src, d)); if (u != null) r[x.key] = Math.round(u) }
       return r
     })
-    return { rows: chartRows, series, hqSrc }
+    return { rows: chartRows, series }
   }
-  const cItem = itemOf(chartSel.itemId) || items[0], cKind = kindOf(cItem, chartSel.kindId) || cItem?.kinds[0]
-  const chart = priceChart(cItem, cKind)
+  const chart = allChart()
+  const cItem = itemOf(chartSel.itemId)
+  const lit = x => !cItem || (x.itemId === cItem.id && (!chartSel.kindId || x.kindId === chartSel.kindId))
+  const chartItems = chart ? items.filter(it => chart.series.some(x => x.itemId === it.id)) : []
+  // 흐린 선은 툴팁에서 빼기
+  const renderTip = ({ active, payload, label }) => {
+    if (!active || !payload?.length) return null
+    const shown = payload.filter(pl => { const x = chart.series.find(sr => sr.key === pl.dataKey); return x && lit(x) && pl.value != null })
+    if (!shown.length) return null
+    return (
+      <div style={{ background: 'var(--color-background-card)', border: '1px solid var(--color-border)', borderRadius: 6, padding: '6px 10px', fontSize: 12, color: 'var(--color-text-primary)' }}>
+        <div style={{ fontWeight: 700, marginBottom: 2 }}>{label}</div>
+        {shown.map(pl => { const x = chart.series.find(sr => sr.key === pl.dataKey); return <div key={pl.dataKey} style={{ color: x.color }}>{x.name} {Math.round(pl.value).toLocaleString('ko-KR')}원/{x.it.unit}</div> })}
+      </div>
+    )
+  }
 
   // ── 품목 편집 ──
   const blankKind = () => ({ id: newId(), name: '', monthly: '', hq: { price: '', qty: '', note: '' }, offers: [] })
@@ -497,35 +524,54 @@ export default function ConsumptionAnalysis() {
       </LedgerCard>
 
       {items.length > 0 && (
-        <LedgerCard title="시세 흐름" right={<HStack gap={2}>
-          <Selector label="품목" isLabelHidden size="sm" value={cItem?.id || ''} onChange={v => setChartSel({ itemId: v, kindId: itemOf(v)?.kinds[0]?.id || '' })} options={items.map(i => ({ value: i.id, label: i.name }))}/>
-          {cItem?.kinds.length > 1 && <Selector label="분류" isLabelHidden size="sm" value={cKind?.id || ''} onChange={v => setChartSel(c => ({ ...c, itemId: cItem.id, kindId: v }))} options={kindOpts(cItem)}/>}
-        </HStack>}>
-          {!chart ? <Text color="secondary">이 분류는 아직 적은 시세가 없어요. '시세 적기'로 적으면 여기에 선으로 그려져요.</Text> : (
+        <LedgerCard title="시세 흐름">
+          {!chart ? <Text color="secondary">아직 적은 시세가 없어요. '시세 적기'로 적으면 여기에 품목마다 선으로 그려져요.</Text> : (
             <VStack gap={2}>
-              <Text type="supporting" color="secondary">1{cItem.unit}당 가격 · 최근 6달 · 점은 시세를 적은 날 (본사는 점선)</Text>
-              <ResponsiveContainer width="100%" height={280}>
+              <HStack gap={1} wrap="wrap">
+                <Button size="sm" variant={!cItem ? 'primary' : 'secondary'} label="전체" onClick={() => setChartSel({ itemId: '', kindId: '' })}/>
+                {chartItems.map(it => <Button key={it.id} size="sm" variant={cItem?.id === it.id ? 'primary' : 'secondary'} label={it.name} onClick={() => setChartSel({ itemId: it.id, kindId: '' })}/>)}
+              </HStack>
+              {cItem && cItem.kinds.length > 1 && (
+                <HStack gap={1} wrap="wrap">
+                  <Button size="sm" variant={!chartSel.kindId ? 'primary' : 'ghost'} label={`${cItem.name} 전체`} onClick={() => setChartSel(c => ({ ...c, kindId: '' }))}/>
+                  {cItem.kinds.filter(k => chart.series.some(x => x.kindId === k.id)).map(k => <Button key={k.id} size="sm" variant={chartSel.kindId === k.id ? 'primary' : 'ghost'} label={kindLabel(k)} onClick={() => setChartSel(c => ({ ...c, kindId: k.id }))}/>)}
+                </HStack>
+              )}
+              <Text type="supporting" color="secondary">1단위(kg·개)당 가격 · 최근 6달 · 품목마다 한 색, 본사는 점선 · 품목을 누르면 그 선만 진하게 보여요</Text>
+              <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={chart.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                   <CartesianGrid stroke="var(--color-border)" vertical={false}/>
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} minTickGap={12}/>
                   <YAxis tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }} tickFormatter={n => n.toLocaleString('ko-KR')} width={56} tickLine={false} axisLine={false} domain={['auto', 'auto']}/>
-                  <Tooltip formatter={(n, name) => [`${Math.round(n).toLocaleString('ko-KR')}원/${cItem.unit}`, name]} contentStyle={{ background: 'var(--color-background-card)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}/>
-                  <Legend wrapperStyle={{ fontSize: 12 }}/>
-                  {chart.series.map((sr, n) => <Line key={sr.key} type="stepAfter" dataKey={sr.key} name={sr.name} stroke={isHq(sr.key) ? 'var(--color-text-secondary)' : SERIES[(chart.hqSrc ? n - 1 : n) % SERIES.length]} strokeDasharray={isHq(sr.key) ? '6 4' : undefined} strokeWidth={isHq(sr.key) ? 2 : 3} dot={{ r: 3 }} activeDot={{ r: 5 }} connectNulls isAnimationActive={false}/>)}
+                  <Tooltip content={renderTip}/>
+                  {[...chart.series.filter(x => !lit(x)), ...chart.series.filter(lit)].map(x => {
+                    const on = lit(x)
+                    return <Line key={x.key} type="stepAfter" dataKey={x.key} name={x.name} stroke={x.color} strokeOpacity={on ? 1 : 0.15}
+                      strokeDasharray={isHq(x.src) ? '6 4' : undefined} strokeWidth={on ? (cItem ? 3 : 2) : 1.5}
+                      dot={on ? { r: cItem ? 3 : 2 } : false} activeDot={on ? { r: 5 } : false} connectNulls isAnimationActive={false}/>
+                  })}
                 </LineChart>
               </ResponsiveContainer>
               <HStack gap={2} wrap="wrap">
-                {chart.series.map(sr => { const cur = at(cItem, sr.key, asOf), u = unitOf(cur); return u == null ? null : <Badge key={sr.key} variant={isHq(sr.key) ? 'neutral' : 'info'} label={`${sr.name} 지금 ${Math.round(u).toLocaleString('ko-KR')}원/${cItem.unit}`}/> })}
+                {chart.series.filter(x => cItem ? lit(x) : true).map(x => { const u = unitOf(at(x.it, x.src, asOf)); return u == null ? null : (
+                  <Badge key={x.key} variant={isHq(x.src) ? 'neutral' : 'info'} label={`${x.name} ${Math.round(u).toLocaleString('ko-KR')}원/${x.it.unit}`}/>
+                ) })}
               </HStack>
             </VStack>
           )}
         </LedgerCard>
       )}
 
-      <LedgerCard title={`${mLabel(month)} 날짜별 기록`}>
-        {journalDays.length === 0 ? <Text color="secondary">이 달에 적은 시세나 산 것이 없어요.</Text> : journalDays.map((d, di) => {
-          const dayBuys = rows.filter(r => r.b.date === d)
-          const dayLogs = monthLogs.filter(l => l.date === d)
+      <LedgerCard title={`${mLabel(month)} 날짜별 기록`} right={
+        <SegmentedControl label="기록 종류" size="sm" value={jTab} onChange={v => v && setJTab(v)}>
+          <SegmentedControlItem value="buy" label={`산 것 ${rows.length}`}/>
+          <SegmentedControlItem value="price" label={`시세 ${monthLogs.length}`}/>
+        </SegmentedControl>}>
+        {(() => { const days = journalDays.filter(d => jTab === 'buy' ? rows.some(r => r.b.date === d) : monthLogs.some(l => l.date === d)); return days.length === 0 })()
+          ? <Text color="secondary">{jTab === 'buy' ? '이 달에 산 것을 적지 않았어요.' : '이 달에 적은 시세가 없어요.'}</Text>
+          : journalDays.filter(d => jTab === 'buy' ? rows.some(r => r.b.date === d) : monthLogs.some(l => l.date === d)).map((d, di) => {
+          const dayBuys = jTab === 'buy' ? rows.filter(r => r.b.date === d) : []
+          const dayLogs = jTab === 'price' ? monthLogs.filter(l => l.date === d) : []
           const dayGain = dayBuys.reduce((a, r) => a + (r.gain || 0), 0)
           return (
             <VStack key={d} gap={2}>
