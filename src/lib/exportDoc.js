@@ -9,7 +9,15 @@ export async function captureEl(el, { width = 820 } = {}) {
   return html2canvas(el, {
     scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
     windowWidth: Math.max(width + 40, window.innerWidth),
-    onclone: (_doc, clone) => { clone.style.width = `${width}px`; clone.style.maxWidth = 'none'; clone.style.overflow = 'visible' },
+    onclone: (doc, clone) => {
+      clone.style.width = `${width}px`; clone.style.maxWidth = 'none'; clone.style.overflow = 'visible'
+      clone.setAttribute('data-export-root', '')
+      // 앱 화면용 꾸밈 끄기: 줄이 차례로 나타나는 움직임(그림을 뜨는 사이 흐리거나 빈 줄로 찍힘), 카드형의 둥근 표 머리
+      const st = doc.createElement('style')
+      st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}'
+        + '[data-export-root] th,[data-export-root] td{border-radius:0!important}'
+      doc.head.appendChild(st)
+    },
   })
 }
 
