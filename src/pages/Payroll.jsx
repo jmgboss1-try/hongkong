@@ -21,6 +21,7 @@ import { useAuth } from '../AuthContext'
 import { calcDeduction, insuranceFor, splitDeduction } from '../lib/payDeduction'
 import WithholdingReceipt from '../components/WithholdingReceipt'
 import { useBizInfo, useSeal } from '../lib/bizInfo'
+import BoostSummary from '../components/BoostSummary'
 
 const pad = n => String(n).padStart(2,'0')
 const daysIn = ym => { const[y,m]=ym.split('-').map(Number); return new Date(y,m,0).getDate() }
@@ -848,6 +849,8 @@ if(!isActive && !isRetired) return
           </LedgerCard>
         )
       })()}
+
+      {!loading && <BoostSummary month={curMonth} staff={employees}/>}
 
       {loading ? <Text color="secondary">불러오는 중...</Text> : (
         <VStack gap={3}>

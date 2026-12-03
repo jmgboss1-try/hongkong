@@ -16,6 +16,7 @@ import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Table } from '@astryxdesign/core/Table'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { Divider } from '@astryxdesign/core/Divider'
+import { Grid } from '@astryxdesign/core/Grid'
 import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
@@ -31,12 +32,14 @@ const todayDD = () => pad(new Date().getDate())
 const mLabel = ym => `${ym.slice(0,4)}년 ${+ym.slice(5,7)}월`
 const dayLabel = (ym, dd) => `${+ym.slice(5,7)}/${+dd} (${DAYS_KR[new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd).getDay()]})`
 const hoursLabel = m => m >= 60 ? `${Math.floor(m/60)}시간${m%60 ? ` ${m%60}분` : ''}` : `${m}분`
+const manLabel = n => n >= 10000 && n % 10000 === 0 ? `${(n / 10000).toLocaleString('ko-KR')}만 원` : won(n)
+const DEFAULT_NOTICE = '매출 흐름에 맞춰 조건은 언제든 바뀔 수 있어요. 매출이 꾸준히 목표를 넘으면 목표도 함께 올라가요.'
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 const moneyShow = v => v === '' || v == null ? '' : (+v).toLocaleString('ko-KR')
 const moneyIn = v => String(v).replace(/[^0-9]/g, '')
 
 export default function Boost() {
-  const { user, userData, isOwner, isStore } = useAuth()
+  const { user, isOwner, isStore } = useAuth()
   const [month, setMonth] = useState(thisMonth())
   const [cfg, setCfg] = useState(null)
   const [mdoc, setMdoc] = useState({})          // boost/{ym}: days, paid
@@ -57,18 +60,16 @@ export default function Boost() {
         if (isOwner || isStore) await syncBoostMonth(month).catch(e => console.warn(e))
         const [c, m, a, us] = await Promise.all([
           getDoc(doc(db, 'boost', 'config')), getDoc(doc(db, 'boost', month)), getDoc(doc(db, 'attendance', month)),
-          isOwner || isStore ? getDocs(collection(db, 'users')) : Promise.resolve(null),
+          getDocs(collection(db, 'users')),
         ])
         if (off) return
         setCfg({ ...DEFAULT_BOOST, ...(c.exists() ? c.data() : {}) })
         setMdoc(m.exists() ? m.data() : {})
         setAtt(a.exists() ? a.data() : {})
-        if (us) {
-          const people = []
-          us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, name: u.name }) })
-          people.sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'))
-          setStaff(people)
-        } else setStaff([{ uid: user.uid, name: userData?.name }])
+        const people = []
+        us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, name: u.name }) })
+        people.sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'))
+        setStaff(people)
       } catch (e) { console.error(e); setMsg('불러오지 못했어요. 새로고침해 주세요.') }
     })()
     return () => { off = true }
@@ -121,12 +122,13 @@ export default function Boost() {
   }
 
   // ── 설정 (사장님) ──
-  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, rules: cfg.rules || [] })))
+  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', rules: cfg.rules || [] })))
   const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
   async function saveSettings() {
     const clean = {
       split: edit.split || DEFAULT_BOOST.split,
       penaltyPct: Math.max(0, Math.min(100, +edit.penaltyPct || 0)),
+      notice: (edit.notice || '').trim(),
       rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: r.kind, amount: +r.amount, on: r.on !== false })),
     }
     setBusy(true)
@@ -135,8 +137,14 @@ export default function Boost() {
     setBusy(false)
   }
 
+  // 이 달 부스트 받은 사람 (횟수 순): 모두에게 보여 줌, 금액은 빼고
+  const board = Object.entries(res.byUid).map(([uid, u]) => {
+    const byRule = {}
+    for (const it of u.items) { const k = it.rule.name || SLOT_LABEL[it.rule.slot]; byRule[k] = (byRule[k] || 0) + 1 }
+    return { uid, n: u.items.length, half: u.items.filter(it => it.half).length, byRule }
+  }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
   const rewardText = x => [x.wage ? `+${won(x.wage)}` : '', x.points ? `+${x.points}P` : ''].filter(Boolean).join(' · ')
-  const tabs = isOwner ? [['today', '오늘'], ['month', '달성한 날'], ['people', '직원별'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '달성한 날']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '달성한 날']]
+  const tabs = isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트']]
 
   return (
     <AstryxPage>
@@ -144,13 +152,22 @@ export default function Boost() {
       <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 오르거나 포인트를 받아요" right={<MonthNav value={month} options={monthOpts} onChange={setMonth} label={mLabel}/>}/>
       {msg && <Banner status="info" title={msg} isDismissable onDismiss={() => setMsg('')}/>}
 
-      {rules.length === 0 && !isOwner && <Banner status="info" title="아직 부스트 조건이 없어요" description="사장님이 조건을 정하면 여기에 나와요."/>}
+      <Banner status="info" title="부스트 조건은 바뀔 수 있어요" description={cfg.notice || DEFAULT_NOTICE}/>
 
-      <LedgerCard title="부스트 조건">
-        {rules.length === 0 ? <Text color="secondary">{isOwner ? "'설정' 탭에서 조건을 만들어 주세요. 예: 오전 타임 매출 100만 원 넘으면 시급 +1,000원" : '조건이 없어요'}</Text> : (
-          <List hasDividers edge="flush">
-            {rules.map(r => <ListItem key={r.id} label={<Text weight="semibold">{r.name || SLOT_LABEL[r.slot]}</Text>} description={<Text type="supporting" color="secondary">{ruleText(r)}</Text>}/>)}
-          </List>
+      <LedgerCard title="지금 부스트 조건">
+        {rules.length === 0 ? <Text color="secondary">{isOwner ? "'설정' 탭에서 조건을 만들어 주세요. 예: 오전 타임 매출 100만 원 넘으면 시급 +1,000원" : '아직 조건이 없어요. 사장님이 정하면 여기에 나와요.'}</Text> : (
+          <Grid columns={{ minWidth: 220 }} gap={2}>
+            {rules.map(r => (
+              <Card key={r.id} variant="muted">
+                <VStack gap={1}>
+                  <Text type="supporting" weight="bold" color="secondary">{r.name || SLOT_LABEL[r.slot]}</Text>
+                  <Text type="supporting" color="secondary">{SLOT_LABEL[r.slot]} 매출</Text>
+                  <Text type="display-3" hasTabularNumbers>{manLabel(+r.threshold)} 넘으면</Text>
+                  <Text type="large" weight="bold" color="accent" hasTabularNumbers>{r.kind === 'wage' ? `시급 +${(+r.amount).toLocaleString('ko-KR')}원` : `${(+r.amount).toLocaleString('ko-KR')}포인트`}</Text>
+                </VStack>
+              </Card>
+            ))}
+          </Grid>
         )}
         <Text type="supporting" color="secondary">
           오전 타임 = 얼리 + 오전 + 미들 매출 ({cfg.split} 전에 일한 시간), 오후 타임 = 나머지 ({cfg.split}부터). 시급 추가는 그 타임에 일한 시간만큼 받아요.
@@ -177,6 +194,7 @@ export default function Boost() {
                     </HStack>
                     <ProgressBar label={`${r.name || SLOT_LABEL[r.slot]} 진행`} isLabelHidden value={Math.min(sales, +r.threshold)} max={+r.threshold} variant={hit ? 'success' : 'accent'}/>
                     <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[r.slot]} {won(sales)} / 목표 {won(r.threshold)}{!hit && sales > 0 ? ` · ${won(+r.threshold - sales)} 남음` : ''}</Text>
+                    {hit && (() => { const ps = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people || []; return ps.length ? <Text type="supporting" hasTabularNumbers>받는 사람: {ps.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : null })()}
                     {mine && !isOwner && !isStore && <Text type="supporting" weight="semibold" color="accent">나도 받아요: {rewardText(mine)}{mine.half ? ` (${mine.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%)` : ''}</Text>}
                   </VStack>
                 )
@@ -207,6 +225,20 @@ export default function Boost() {
         </LedgerCard>
       )}
 
+      {tab === 'month' && board.length > 0 && (
+        <LedgerCard title={`${mLabel(month)} 부스트 받은 사람`}>
+          <List hasDividers edge="flush">
+            {board.map((b, i) => (
+              <ListItem key={b.uid}
+                label={<Text weight={b.uid === user.uid ? 'bold' : 'semibold'} color={b.uid === user.uid ? 'accent' : 'primary'}>{i + 1}. {nameOf(b.uid)}{b.uid === user.uid ? ' (나)' : ''}</Text>}
+                description={<HStack gap={1} wrap="wrap">{Object.entries(b.byRule).map(([name, n]) => <Badge key={name} variant="success" label={`${name} ${n}번`}/>)}{b.half > 0 && <Badge variant="warning" label={`지각·조퇴로 절반 ${b.half}번`}/>}</HStack>}
+                endContent={<Text weight="bold" hasTabularNumbers>{b.n}번</Text>}/>
+            ))}
+          </List>
+          <Text type="supporting" color="secondary">누가 몇 번 받았는지만 보여요. 받은 금액은 본인과 사장님만 봐요.</Text>
+        </LedgerCard>
+      )}
+
       {tab === 'month' && (
         <LedgerCard title={`${mLabel(month)} 달성한 날`}>
           {hitDays.length === 0 ? <Text color="secondary">이 달에 달성한 부스트가 없어요.</Text> : hitDays.map(([dd, list], di) => (
@@ -221,7 +253,10 @@ export default function Boost() {
                   </HStack>
                   {isOwner || isStore
                     ? (x.people.length ? <Text type="supporting" hasTabularNumbers>{x.people.map(p => `${nameOf(p.uid)} ${rewardText(p)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>)
-                    : (() => { const p = x.people.find(q => q.uid === user.uid); return p ? <Text type="supporting" weight="semibold" color="accent">나: {rewardText(p)}{p.half ? ` (${cfg.penaltyPct}%)` : ''}</Text> : <Text type="supporting" color="secondary">이 타임에 일하지 않았어요</Text> })()}
+                    : <VStack gap={0}>
+                        {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
+                        {(() => { const p = x.people.find(q => q.uid === user.uid); return p ? <Text type="supporting" weight="semibold" color="accent">나: {rewardText(p)}{p.half ? ` (${cfg.penaltyPct}%)` : ''}</Text> : null })()}
+                      </VStack>}
                 </VStack>
               ))}
             </VStack>
@@ -253,6 +288,7 @@ export default function Boost() {
                 <VStack gap={1}><Text type="label">오전·오후 나누는 시각</Text><TimeSelect value={edit.split} onChange={v => setEdit(e => ({ ...e, split: v }))} label="나누는 시각" step={30}/></VStack>
                 <TextInput label="지각·조퇴한 날 받는 비율 (%)" inputMode="numeric" width={200} value={String(edit.penaltyPct ?? '')} onChange={v => setEdit(e => ({ ...e, penaltyPct: moneyIn(v) }))}/>
               </HStack>
+              <TextInput label="맨 위 안내 문구" isOptional placeholder={DEFAULT_NOTICE} value={edit.notice || ''} onChange={v => setEdit(e => ({ ...e, notice: v }))}/>
               <Text type="supporting" color="secondary">나누는 시각은 미들 매출을 적는 때쯤으로 맞추세요. 그 전에 일한 시간은 오전 타임, 그 뒤는 오후 타임으로 계산해요.</Text>
               {edit.rules.map((r, i) => (
                 <Card key={r.id} variant="muted">
