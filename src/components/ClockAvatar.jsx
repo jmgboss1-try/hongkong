@@ -12,26 +12,27 @@ const hashOf = s => { let h = 7; for (const ch of String(s)) h = (h * 31 + ch.ch
 // 출퇴근 화면: 내 아바타가 출근·지각·퇴근 대사를 말하고, 개근·근속으로 새로 열린 아이템·대사를 알려 줌
 //  - 대사·지급 기준은 아바타 탭 (rewards/avatar). 이미 알려 준 것은 users/{uid}.seenUnlocks 에 적어 둠
 //  - seenUnlocks 가 아직 없으면(처음) 지금 열린 것을 조용히 적기만 함 (한꺼번에 '새로 열림'이 뜨지 않게)
-export default function ClockAvatar({ uid, me, kind, rec }) {
+// preview (아바타 탭 미리보기): { rules (저장 전 것도), streak, when:'arrive'|'late'|'leave', pick } → 아무것도 저장 안 함
+export default function ClockAvatar({ uid, me, kind, rec, preview }) {
   const [data, setData] = useState(null)
 
   useEffect(() => {
     if (!uid || !me) return
     let off = false
     ;(async () => {
-      const rules = await loadAvatarRules()
+      const rules = preview?.rules || await loadAvatarRules()
       const owner = me.role === 'owner'
       const user = { uid, ...me }
-      const streak = owner ? 0 : ((await perfectStreaks([user]).catch(() => ({})))[uid] || 0)
+      const streak = owner ? 0 : preview ? (preview.streak || 0) : ((await perfectStreaks([user]).catch(() => ({})))[uid] || 0)
       const who = { rules, user, streak, tenure: tenureMonths(me.joinDate), owner }
       const ok = key => canUse(key, who)
       const look = allowedLook(lookOf(user), ok, defaultLook(uid))
       const role = me.positions?.[0] || me.position || 'hall'
       const late = kind === 'in' && rec?.schedStart && dayStatus(rec, { start: rec.schedStart }).late > 0
-      const when = kind === 'out' || kind === 'already' ? 'leave' : late ? 'late' : 'arrive'
+      const when = preview?.when || (kind === 'out' || kind === 'already' ? 'leave' : late ? 'late' : 'arrive')
       let list = linesFor(rules, when, role, who)
       if (!list.length && when === 'late') list = linesFor(rules, 'arrive', role, who)
-      const line = list.length ? list[(new Date().getDate() + hashOf(uid)) % list.length].text : null
+      const line = list.length ? list[((preview ? preview.pick || 0 : new Date().getDate()) + hashOf(uid)) % list.length].text : null
 
       // 새로 열린 포상 아이템·대사 (기본이 아닌 것 중 지금 쓸 수 있는 것)
       let fresh = []
@@ -43,13 +44,14 @@ export default function ClockAvatar({ uid, me, kind, rec }) {
         const usable = rewards.filter(it => ok(it.key))
         const seen = me.seenUnlocks
         fresh = Array.isArray(seen) ? usable.filter(it => !seen.includes(it.key)) : []
-        if (!Array.isArray(seen) || fresh.length)
+        if (preview) fresh = usable.filter(it => !(seen || []).includes(it.key))   // 미리보기: 다음 태그 때 '새로 열림'에 뜰 것
+        else if (!Array.isArray(seen) || fresh.length)
           setDoc(doc(db, 'users', uid), { seenUnlocks: usable.map(it => it.key) }, { merge:true }).catch(() => {})
       }
       if (!off) setData({ look, line, when, role, fresh })
     })().catch(e => console.warn('아바타를 못 불러왔어요', e))
     return () => { off = true }
-  }, [uid, kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [uid, kind, preview?.when, preview?.pick, preview?.streak, preview?.rules]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!data) return null
   const parts = data.line ? String(data.line).split('/').map(x => x.trim()).filter(Boolean) : []

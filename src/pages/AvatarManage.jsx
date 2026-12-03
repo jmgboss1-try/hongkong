@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { db } from '../firebase'
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore'
 import Avatar from '../components/Avatar'
+import ClockAvatar from '../components/ClockAvatar'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { AVATAR_CSS, defaultLook } from '../lib/avatar'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
@@ -37,6 +39,7 @@ export default function AvatarManage() {
   const [open, setOpen] = useState(null)       // 펼친 직원 uid
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pv, setPv] = useState({ uid: '', when: 'arrive', pick: 0 })   // 출퇴근 화면 미리보기
 
   useEffect(() => {
     let off = false
@@ -98,6 +101,36 @@ export default function AvatarManage() {
           {msg && <Text type="supporting" color={msg.includes('못') || msg.includes('권한') ? 'accent' : 'secondary'}>{msg}</Text>}
         </HStack>
       </Card>
+
+      {/* 출퇴근 화면 미리보기: 직원이 태그하면 보는 아바타와 대사 (저장 안 함, 위에서 바꾼 대사도 바로 반영) */}
+      {staff.length > 0 && (() => {
+        const u = staff.find(x => x.uid === pv.uid) || staff[0]
+        const h = pv.when === 'leave' ? '퇴근했어요' : '출근했어요', t = pv.when === 'leave' ? '21:02' : pv.when === 'late' ? '10:41' : '10:24'
+        return (
+          <LedgerCard title="출퇴근 화면 미리보기" right={<Text type="supporting" color="secondary">직원이 매장 태그를 찍으면 이렇게 보여요</Text>}>
+            <HStack gap={2} wrap="wrap" vAlign="end">
+              <Selector label="직원" width={180} value={u.uid} onChange={v => setPv(p => ({ ...p, uid: v, pick: 0 }))} options={staff.map(x => ({ value: x.uid, label: x.name || '이름 없음' }))}/>
+              <SegmentedControl label="상황" value={pv.when} onChange={v => v && setPv(p => ({ ...p, when: v, pick: 0 }))}>
+                <SegmentedControlItem value="arrive" label="출근"/>
+                <SegmentedControlItem value="late" label="지각"/>
+                <SegmentedControlItem value="leave" label="퇴근"/>
+              </SegmentedControl>
+              <Button label="다른 대사" onClick={() => setPv(p => ({ ...p, pick: p.pick + 1 }))}/>
+            </HStack>
+            <Card>
+              <VStack gap={2}>
+                <VStack gap={0}>
+                  <Heading level={3}>{h}</Heading>
+                  <Text type="display-1" color={pv.when === 'leave' ? 'primary' : 'accent'} hasTabularNumbers>{t}</Text>
+                </VStack>
+                <Legacy><ClockAvatar key={u.uid} uid={u.uid} me={u} kind={pv.when === 'leave' ? 'out' : 'in'} preview={{ rules, streak: streaks[u.uid] || 0, when: pv.when, pick: pv.pick }}/></Legacy>
+                <Text type="supporting" color="secondary">아래로는 예정·출근·퇴근 시각이 나와요. 실제 화면에서 대사는 그날 날짜에 따라 하나가 골라져요.</Text>
+              </VStack>
+            </Card>
+            <Text type="supporting" color="secondary">'새로 열렸어요' 상자는 개근·근속으로 새로 쓸 수 있게 된 아이템·대사가 있을 때만 떠요 (위 미리보기는 이 직원이 다음에 찍을 때 뜰 것). 대사는 아래 '대사'에서, 옷·소품 기준은 '지급 기준'에서 바꿔요.</Text>
+          </LedgerCard>
+        )
+      })()}
 
       {/* 직원별 현황 + 직접 주기 */}
       <LedgerCard title="직원별">
