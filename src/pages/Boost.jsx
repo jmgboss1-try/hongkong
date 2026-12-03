@@ -21,13 +21,15 @@ import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt } from '../lib/boost'
+import { perfectStreaks } from '../lib/avatarRules'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { syncPayslipsQuiet } from '../lib/privateInfo'
 
 const pad = n => String(n).padStart(2, '0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
+const isCurMonth = ym => ym === thisMonth()
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}` }
 const todayDD = () => pad(new Date().getDate())
 const mLabel = ym => `${ym.slice(0,4)}년 ${+ym.slice(5,7)}월`
@@ -49,6 +51,7 @@ export default function Boost() {
   const [tab, setTab] = useState('today')
   const [edit, setEdit] = useState(null)        // 설정 편집 사본
   const [busy, setBusy] = useState(false)
+  const [streaks, setStreaks] = useState({})   // uid → 이 달 시작 기준 연속 개근 개월
   const [msg, setMsg] = useState('')
   const monthOpts = (() => { const out = [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 11); for (let i = 0; i < 12; i++) { out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() + 1) } return out })()
 
@@ -68,9 +71,11 @@ export default function Boost() {
         setMdoc(m.exists() ? m.data() : {})
         setAtt(a.exists() ? a.data() : {})
         const people = []
-        us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, name: u.name }) })
+        us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, ...u }) })
         people.sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'))
         setStaff(people)
+        // 연속 개근 (지난달부터 거꾸로): 이 달 1일 기준
+        perfectStreaks(people, new Date(+month.slice(0,4), +month.slice(5,7) - 1, 1)).then(st => { if (!off) setStreaks(st) }).catch(e => console.warn('연속 개근을 못 셌어요', e))
       } catch (e) { console.error(e); setMsg('불러오지 못했어요. 새로고침해 주세요.') }
     })()
     return () => { off = true }
@@ -98,7 +103,13 @@ export default function Boost() {
   )
 
   const days = mdoc.days || {}
-  const res = computeBoost({ ym: month, cfg, days, att, staff })
+  const res = computeBoost({ ym: month, cfg, days, att, staff, streaks })
+  const ex = extraOf(cfg)
+  const refDate = isCurMonth(month) ? new Date() : new Date(+month.slice(0,4), +month.slice(5,7), 0)
+  const extraOfUid = uid => { const u = staff.find(x => x.uid === uid); return { streak: streaks[uid] || 0, tenureM: tenureAt(u?.joinDate, refDate), ...bonusParts(cfg, streaks[uid] || 0, tenureAt(u?.joinDate, refDate)) } }
+  const tierText = (ex.tenure || []).filter(t => +t.months > 0).sort((a, b) => a.months - b.months).map(t => `${+t.months % 12 === 0 ? `${+t.months / 12}년` : `${t.months}개월`} +${t.pct}%`).join(' · ')
+  const streakText = Array.from({ length: +ex.streakMax || 0 }, (_, i) => `${i + 1}달${i + 1 === +ex.streakMax ? ' 이상' : ''} +${(i + 1) * (+ex.streakPct || 0)}%`).join(' · ')
+  const myEx = !isOwner && !isStore ? extraOfUid(user.uid) : null
   const rules = (cfg.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
   const nameOf = uid => staff.find(s => s.uid === uid)?.name || '—'
   const isCur = month === thisMonth()
@@ -142,13 +153,14 @@ export default function Boost() {
   }
 
   // ── 설정 (사장님) ──
-  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), rules: cfg.rules || [] })))
+  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), rules: cfg.rules || [] })))
   const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
   async function saveSettings() {
     const clean = {
       split: edit.split || DEFAULT_BOOST.split,
       penaltyPct: Math.max(0, Math.min(100, +edit.penaltyPct || 0)),
       startDate: edit.startDate || DEFAULT_BOOST.startDate,
+      extra: { streakPct: +edit.extra.streakPct || 0, streakMax: +edit.extra.streakMax || 0, tenure: (edit.extra.tenure || []).filter(t => +t.months > 0 && +t.pct > 0).map(t => ({ months: +t.months, pct: +t.pct })) },
       notice: (edit.notice || '').trim(),
       rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: r.kind, amount: +r.amount, on: r.on !== false })),
     }
@@ -191,11 +203,30 @@ export default function Boost() {
             ))}
           </Grid>
         )}
+        <Card variant="muted">
+          <VStack gap={1}>
+            <Text weight="bold">오래·성실하게 일하면 더 받아요</Text>
+            <Text type="supporting" hasTabularNumbers>연속 개근: {streakText}</Text>
+            <Text type="supporting" hasTabularNumbers>근속: {tierText}</Text>
+            <Text type="supporting" color="secondary">둘은 더해져서 모든 부스트에 붙어요. 예: 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}%. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
+          </VStack>
+        </Card>
         <Text type="supporting" color="secondary">
           오전 타임 = 얼리 + 오전 + 미들 매출 ({cfg.split} 전에 일한 시간), 오후 타임 = 나머지 ({cfg.split}부터). 시급 추가는 그 타임에 일한 시간만큼 받아요.
           {+cfg.penaltyPct < 100 ? ` 그날 지각하거나 조퇴하면 ${cfg.penaltyPct}%만 받아요.` : ''}
         </Text>
       </LedgerCard>
+
+      {myEx && (
+        <Card>
+          <VStack gap={1}>
+            <Text type="supporting" weight="bold" color="secondary">{mLabel(month)} 내 추가 부스트</Text>
+            <Text type="display-3" color={myEx.total > 0 ? 'accent' : 'secondary'} hasTabularNumbers>+{myEx.total}%</Text>
+            <Text type="supporting" hasTabularNumbers>연속 개근 {myEx.streak}달 +{myEx.streakPart}% · 근속 {myEx.tenureM >= 12 ? `${Math.floor(myEx.tenureM / 12)}년${myEx.tenureM % 12 ? ` ${myEx.tenureM % 12}개월` : ''}` : `${myEx.tenureM}개월`} +{myEx.tenurePart}%</Text>
+            {isCurMonth(month) && <Text type="supporting" weight="semibold">{myEx.streak < (+ex.streakMax || 0) ? `이번 달도 개근하면 다음 달은 연속 ${myEx.streak + 1}달, +${Math.min(myEx.streak + 1, +ex.streakMax) * (+ex.streakPct || 0)}%가 돼요` : '연속 개근 최대예요. 이번 달도 개근하면 그대로 유지돼요'}</Text>}
+          </VStack>
+        </Card>
+      )}
 
       <TabList value={tab} onChange={v => v && setTab(v)}>
         {tabs.map(([v, l]) => <Tab key={v} value={v} label={l}/>)}
@@ -238,7 +269,7 @@ export default function Boost() {
               {[...me.items].sort((a, b) => a.dd < b.dd ? 1 : -1).map((x, i) => (
                 <ListItem key={i}
                   label={<Text weight="semibold" hasTabularNumbers>{dayLabel(month, x.dd)} · {x.rule.name || SLOT_LABEL[x.rule.slot]}</Text>}
-                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} 매출 {won(x.sales)} · 일한 시간 {hoursLabel(x.mins)}{x.half ? ` · ${x.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%` : ''}</Text>}
+                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} 매출 {won(x.sales)} · 일한 시간 {hoursLabel(x.mins)}{x.bonus ? ` · 추가 +${x.bonus}%` : ''}{x.half ? ` · ${x.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%` : ''}</Text>}
                   endContent={<Badge variant={x.half ? 'warning' : 'success'} label={rewardText(x)}/>}/>
               ))}
             </List>
@@ -253,7 +284,7 @@ export default function Boost() {
             {board.map((b, i) => (
               <ListItem key={b.uid}
                 label={<Text weight={b.uid === user.uid ? 'bold' : 'semibold'} color={b.uid === user.uid ? 'accent' : 'primary'}>{i + 1}. {nameOf(b.uid)}{b.uid === user.uid ? ' (나)' : ''}</Text>}
-                description={<HStack gap={1} wrap="wrap">{Object.entries(b.byRule).map(([name, n]) => <Badge key={name} variant="success" label={`${name} ${n}번`}/>)}{b.half > 0 && <Badge variant="warning" label={`지각·조퇴로 절반 ${b.half}번`}/>}</HStack>}
+                description={<HStack gap={1} wrap="wrap">{Object.entries(b.byRule).map(([name, n]) => <Badge key={name} variant="success" label={`${name} ${n}번`}/>)}{b.half > 0 && <Badge variant="warning" label={`지각·조퇴로 절반 ${b.half}번`}/>}{extraOfUid(b.uid).total > 0 && <Badge variant="info" label={`추가 +${extraOfUid(b.uid).total}%`}/>}</HStack>}
                 endContent={<Text weight="bold" hasTabularNumbers>{b.n}번</Text>}/>
             ))}
           </List>
@@ -290,6 +321,7 @@ export default function Boost() {
         <LedgerCard title={`${mLabel(month)} 직원별 부스트`}>
           <Table data={staff.map(s => ({ id: s.uid, ...s, r: res.byUid[s.uid] || { wage: 0, points: 0, items: [] }, p: paid[s.uid] || {} }))} idKey="id" density="compact" columns={[
             { key: 'name', header: '이름', renderCell: r => <Text weight="semibold">{r.name}</Text> },
+            { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id); return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
             { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.r.items.length}번{r.r.items.some(x => x.half) ? ` (절반 ${r.r.items.filter(x => x.half).length})` : ''}</Text> },
             { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
             { key: 'points', header: '포인트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{r.r.points}P</Text>{r.p.points ? <Text type="supporting" color="secondary" hasTabularNumbers>줌 {r.p.points}P</Text> : null}</VStack> },
@@ -310,6 +342,24 @@ export default function Boost() {
                 <VStack gap={1}><Text type="label">오전·오후 나누는 시각</Text><TimeSelect value={edit.split} onChange={v => setEdit(e => ({ ...e, split: v }))} label="나누는 시각" step={30}/></VStack>
                 <TextInput label="지각·조퇴한 날 받는 비율 (%)" inputMode="numeric" width={200} value={String(edit.penaltyPct ?? '')} onChange={v => setEdit(e => ({ ...e, penaltyPct: moneyIn(v) }))}/>
               </HStack>
+              <Card variant="muted">
+                <VStack gap={2}>
+                  <Text weight="bold">오래·성실하게 일한 사람 추가 (%)</Text>
+                  <HStack gap={2} wrap="wrap">
+                    <TextInput label="연속 개근 1달마다 (%)" inputMode="numeric" width={170} value={String(edit.extra.streakPct ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, streakPct: moneyIn(v) } }))}/>
+                    <TextInput label="최대 몇 달까지" inputMode="numeric" width={130} value={String(edit.extra.streakMax ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, streakMax: moneyIn(v) } }))}/>
+                  </HStack>
+                  {(edit.extra.tenure || []).map((t, i) => (
+                    <HStack key={i} gap={2} wrap="wrap" vAlign="end">
+                      <TextInput label={`근속 단계 ${i + 1}: 몇 개월 이상`} inputMode="numeric" width={170} value={String(t.months ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, tenure: e.extra.tenure.map((x, j) => j === i ? { ...x, months: moneyIn(v) } : x) } }))}/>
+                      <TextInput label="추가 (%)" inputMode="numeric" width={100} value={String(t.pct ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, tenure: e.extra.tenure.map((x, j) => j === i ? { ...x, pct: moneyIn(v) } : x) } }))}/>
+                      <Button size="sm" variant="ghost" label="빼기" onClick={() => setEdit(e => ({ ...e, extra: { ...e.extra, tenure: e.extra.tenure.filter((_, j) => j !== i) } }))}/>
+                    </HStack>
+                  ))}
+                  <HStack><Button size="sm" label="+ 근속 단계" onClick={() => setEdit(e => ({ ...e, extra: { ...e.extra, tenure: [...(e.extra.tenure || []), { months: '', pct: '' }] } }))}/></HStack>
+                  <Text type="supporting" color="secondary">연속 개근(지난달까지)과 근속 중 가장 높은 단계를 더해서 모든 부스트에 붙여요. 근속 12개월 = 1년.</Text>
+                </VStack>
+              </Card>
               <HStack><DateInput label="공개일 (이 날부터 직원에게 보이고 부스트를 셈)" value={edit.startDate || ''} onChange={v => setEdit(e => ({ ...e, startDate: v || '' }))}/></HStack>
               <TextInput label="맨 위 안내 문구" isOptional placeholder={DEFAULT_NOTICE} value={edit.notice || ''} onChange={v => setEdit(e => ({ ...e, notice: v }))}/>
               <Text type="supporting" color="secondary">나누는 시각은 미들 매출을 적는 때쯤으로 맞추세요. 그 전에 일한 시간은 오전 타임, 그 뒤는 오후 타임으로 계산해요.</Text>

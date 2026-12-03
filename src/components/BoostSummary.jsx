@@ -9,6 +9,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { Table } from '@astryxdesign/core/Table'
 import { LedgerCard } from '../astryx/AstryxPage'
 import { DEFAULT_BOOST, computeBoost, syncBoostMonth } from '../lib/boost'
+import { perfectStreaks } from '../lib/avatarRules'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 
@@ -20,15 +21,16 @@ export default function BoostSummary({ month, staff }) {
     ;(async () => {
       try {
         await syncBoostMonth(month).catch(() => {})
-        const [c, m, a] = await Promise.all([getDoc(doc(db, 'boost', 'config')), getDoc(doc(db, 'boost', month)), getDoc(doc(db, 'attendance', month))])
-        if (!off) setData({ cfg: { ...DEFAULT_BOOST, ...(c.data() || {}) }, m: m.data() || {}, att: a.data() || {} })
+        const [c, m, a, streaks] = await Promise.all([getDoc(doc(db, 'boost', 'config')), getDoc(doc(db, 'boost', month)), getDoc(doc(db, 'attendance', month)),
+          perfectStreaks(staff || [], new Date(+month.slice(0,4), +month.slice(5,7) - 1, 1)).catch(() => ({}))])
+        if (!off) setData({ cfg: { ...DEFAULT_BOOST, ...(c.data() || {}) }, m: m.data() || {}, att: a.data() || {}, streaks })
       } catch (e) { console.warn('부스트를 못 불러왔어요', e); if (!off) setData(null) }
     })()
     return () => { off = true }
-  }, [month])
+  }, [month, (staff || []).length])  // eslint-disable-line react-hooks/exhaustive-deps
   if (!data || !(data.cfg.rules || []).length) return null
-  const people = (staff || []).map(s => ({ uid: s.uid, name: s.name }))
-  const res = computeBoost({ ym: month, cfg: data.cfg, days: data.m.days || {}, att: data.att, staff: people })
+  const people = (staff || []).map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate }))
+  const res = computeBoost({ ym: month, cfg: data.cfg, days: data.m.days || {}, att: data.att, staff: people, streaks: data.streaks })
   const paid = data.m.paid || {}
   const rows = people.map(p => {
     const r = res.byUid[p.uid] || { wage: 0, points: 0, items: [] }, pd = paid[p.uid] || {}

@@ -9,6 +9,24 @@ import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { toDate, recBreak } from './attendance'
 
 export const DEFAULT_BOOST = { split: '15:00', penaltyPct: 50, startDate: '2026-12-11', rules: [] }
+// 오래·성실하게 일한 사람 추가: 연속 개근(지난달까지) 1달마다 +streakPct% (최대 streakMax달), 근속 단계별 +pct% (가장 높은 단계 하나). 둘을 더해 기본 보상에 곱함
+export const DEFAULT_EXTRA = { streakPct: 5, streakMax: 3, tenure: [{ months: 6, pct: 10 }, { months: 12, pct: 15 }, { months: 24, pct: 20 }] }
+export const extraOf = cfg => ({ ...DEFAULT_EXTRA, ...(cfg?.extra || {}) })
+export function bonusParts(cfg, streak = 0, tenureM = 0) {
+  const ex = extraOf(cfg)
+  const streakPart = Math.min(streak, +ex.streakMax || 0) * (+ex.streakPct || 0)
+  const tier = [...(ex.tenure || [])].filter(t => +t.months > 0).sort((a, b) => b.months - a.months).find(t => tenureM >= +t.months)
+  const tenurePart = tier ? +tier.pct || 0 : 0
+  return { streakPart, tenurePart, total: streakPart + tenurePart, tier }
+}
+// 입사일 → 그 날 근속 개월
+export function tenureAt(joinDate, date) {
+  if (!joinDate) return 0
+  const j = new Date(joinDate); if (isNaN(j)) return 0
+  let m = (date.getFullYear() - j.getFullYear()) * 12 + (date.getMonth() - j.getMonth())
+  if (date.getDate() < j.getDate()) m--
+  return Math.max(0, m)
+}
 // 공개일: 이 날부터 직원·매장계정에 보이고, 이 날부터 부스트를 셈
 export const boostStart = cfg => cfg?.startDate || DEFAULT_BOOST.startDate
 export const SLOT_LABEL = { am: '오전 타임', pm: '오후 타임', day: '하루 전체' }
@@ -63,7 +81,8 @@ export function lateOrLeft(rec) {
 // 한 달 계산: 날짜별 달성 규칙과 사람별 보상
 //  att: attendance/{ym} 문서, staff: [{uid, name}] (사장·매장·투자자 빼고), days: boost/{ym}.days
 //  결과 { byDay:{ dd:[{ rule, sales, hit, people:[{uid, mins, half, wage, points}] }] }, byUid:{ uid:{ wage, points, items:[…] } } }
-export function computeBoost({ ym, cfg, days, att, staff, now = new Date() }) {
+//  streaks: { uid: 이 달 시작 기준 연속 개근 개월 } (없으면 0), staff 항목에 joinDate 가 있으면 근속 추가
+export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = new Date() }) {
   const rules = (cfg?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
   const split = cfg?.split || DEFAULT_BOOST.split
   const pct = cfg?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
@@ -83,13 +102,15 @@ export function computeBoost({ ym, cfg, days, att, staff, now = new Date() }) {
         if (mins <= 0) continue
         const { late, left } = lateOrLeft(rec)
         const half = late || left
-        const k = half ? pct / 100 : 1
+        const who = staff.find(x => x.uid === uid)
+        const bonus = bonusParts(cfg, streaks[uid] || 0, tenureAt(who?.joinDate, new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd))).total
+        const k = (half ? pct / 100 : 1) * (1 + bonus / 100)
         const wage = rule.kind === 'wage' ? Math.round(+rule.amount * mins / 60 * k) : 0
         const points = rule.kind === 'points' ? Math.round(+rule.amount * k) : 0
-        people.push({ uid, mins, half, late, left, wage, points })
+        people.push({ uid, mins, half, late, left, bonus, wage, points })
         const u = byUid[uid] || (byUid[uid] = { wage: 0, points: 0, items: [] })
         u.wage += wage; u.points += points
-        u.items.push({ dd, rule, sales, mins, half, late, left, wage, points })
+        u.items.push({ dd, rule, sales, mins, half, late, left, bonus, wage, points })
       }
       return { rule, sales, hit, people }
     })
