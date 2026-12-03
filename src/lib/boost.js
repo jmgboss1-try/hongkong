@@ -7,17 +7,24 @@
 import { db } from '../firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { toDate, recBreak } from './attendance'
+import { syncPayslipsQuiet } from './privateInfo'
 
 export const DEFAULT_BOOST = { split: '15:00', penaltyPct: 50, startDate: '2026-12-11', rules: [] }
 // 오래·성실하게 일한 사람 추가: 연속 개근(지난달까지) 1달마다 +streakPct% (최대 streakMax달), 근속 단계별 +pct% (가장 높은 단계 하나). 둘을 더해 기본 보상에 곱함
-export const DEFAULT_EXTRA = { streakPct: 5, streakMax: 3, tenure: [{ months: 6, pct: 10 }, { months: 12, pct: 15 }, { months: 24, pct: 20 }] }
+// noPerfect: 지난달 개근을 못 했으면 근속 단계 대신 이것만 (기본: 6개월 이상 +5%). 개근이 우선 조건
+export const DEFAULT_EXTRA = { streakPct: 5, streakMax: 3, tenure: [{ months: 6, pct: 10 }, { months: 12, pct: 15 }, { months: 24, pct: 20 }], noPerfect: { months: 6, pct: 5 } }
 export const extraOf = cfg => ({ ...DEFAULT_EXTRA, ...(cfg?.extra || {}) })
 export function bonusParts(cfg, streak = 0, tenureM = 0) {
   const ex = extraOf(cfg)
   const streakPart = Math.min(streak, +ex.streakMax || 0) * (+ex.streakPct || 0)
+  if (!(streak > 0)) {   // 지난달 개근 못 함: 근속은 noPerfect 하나만
+    const np = { ...DEFAULT_EXTRA.noPerfect, ...(ex.noPerfect || {}) }
+    const tenurePart = tenureM >= +np.months ? +np.pct || 0 : 0
+    return { streakPart: 0, tenurePart, total: tenurePart, tier: null, reduced: true }
+  }
   const tier = [...(ex.tenure || [])].filter(t => +t.months > 0).sort((a, b) => b.months - a.months).find(t => tenureM >= +t.months)
   const tenurePart = tier ? +tier.pct || 0 : 0
-  return { streakPart, tenurePart, total: streakPart + tenurePart, tier }
+  return { streakPart, tenurePart, total: streakPart + tenurePart, tier, reduced: false }
 }
 // 입사일 → 그 날 근속 개월
 export function tenureAt(joinDate, date) {
@@ -105,8 +112,8 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
         const who = staff.find(x => x.uid === uid)
         const bonus = bonusParts(cfg, streaks[uid] || 0, tenureAt(who?.joinDate, new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd))).total
         const k = (half ? pct / 100 : 1) * (1 + bonus / 100)
-        const wage = rule.kind === 'wage' ? Math.round(+rule.amount * mins / 60 * k) : 0
-        const points = rule.kind === 'points' ? Math.round(+rule.amount * k) : 0
+        const wage = Math.round(+rule.amount * mins / 60 * k)   // 보상은 시급 추가만 (포인트 보상은 없앰)
+        const points = 0
         people.push({ uid, mins, half, late, left, bonus, wage, points })
         const u = byUid[uid] || (byUid[uid] = { wage: 0, points: 0, items: [] })
         u.wage += wage; u.points += points
@@ -119,4 +126,19 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
 }
 const minsFor = (rec, slot, split, now) => minutesInSlot(rec, slot, split, now)
 
-export const ruleText = r => `${SLOT_LABEL[r.slot] || ''} 매출 ${Math.round(+r.threshold || 0).toLocaleString('ko-KR')}원 넘으면 ${r.kind === 'wage' ? `시급 +${(+r.amount || 0).toLocaleString('ko-KR')}원` : `${(+r.amount || 0).toLocaleString('ko-KR')}포인트`}`
+export const ruleText = r => `${SLOT_LABEL[r.slot] || ''} 매출 ${Math.round(+r.threshold || 0).toLocaleString('ko-KR')}원 넘으면 시급 +${(+r.amount || 0).toLocaleString('ko-KR')}원`
+
+// 시급 부스트를 그 달 상여에 넣기 (bonuses/{ym} 에 id 'boost-…' 로, 이미 넣은 만큼은 빼고). rows: [{uid, amount}] 새로 넣을 금액
+export const isBoostBonus = b => String(b?.id || '').startsWith('boost-')
+export async function addBoostToBonuses(ym, rows, paid = {}) {
+  const bs = await getDoc(doc(db, 'bonuses', ym)), b = bs.exists() ? bs.data() : {}
+  const [y, m] = ym.split('-').map(Number), last = `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+  let n = Date.now()
+  for (const r of rows) b[r.uid] = [...(b[r.uid] || []), { id: `boost-${(n++).toString(36)}`, date: last, amount: r.amount, memo: `${m}월 매출 부스트 (시급 추가)` }]
+  await setDoc(doc(db, 'bonuses', ym), b)
+  syncPayslipsQuiet(ym)   // 직원이 보는 급여 복사본도 다시 씀
+  const np = { ...paid }
+  for (const r of rows) np[r.uid] = { ...(np[r.uid] || {}), wage: (np[r.uid]?.wage || 0) + r.amount, at: new Date().toISOString() }
+  await setDoc(doc(db, 'boost', ym), { paid: np }, { merge: true })
+  return np
+}

@@ -22,6 +22,7 @@ import { calcDeduction, insuranceFor, splitDeduction } from '../lib/payDeduction
 import WithholdingReceipt from '../components/WithholdingReceipt'
 import { useBizInfo, useSeal } from '../lib/bizInfo'
 import BoostSummary from '../components/BoostSummary'
+import { isBoostBonus } from '../lib/boost'
 
 const pad = n => String(n).padStart(2,'0')
 const daysIn = ym => { const[y,m]=ym.split('-').map(Number); return new Date(y,m,0).getDate() }
@@ -820,6 +821,9 @@ if(!isActive && !isRetired) return
   const carryInTotal = pays.reduce((a,x)=>a+x.carryIn,0)
   const severanceTotal = Object.values(severance).reduce((a,s)=>a+s.net,0)
   const bonusGrandTotal = Object.values(bonuses).reduce((a,list)=>a+(list||[]).reduce((b,r)=>b+(r.amount||0),0),0)
+  // 매출 부스트로 상여에 들어간 시급 (부스트 탭·급여관리에서 넣은 'boost-…' 기록)
+  const boostOf = uid => (bonuses[uid]||[]).filter(isBoostBonus).reduce((a,r)=>a+(r.amount||0),0)
+  const boostGrandTotal = Object.keys(bonuses).reduce((a,uid)=>a+boostOf(uid),0)
 
   return (
     <AstryxPage>
@@ -837,7 +841,7 @@ if(!isActive && !isRetired) return
       {(()=>{
         const unpaidN = pays.filter(x=>x.unpaid>0).length
         return (
-          <LedgerCard title="이달 인건비" right={<Text type="supporting" color="secondary">{bonusGrandTotal>0 ? `세후, 상여 ${bonusGrandTotal.toLocaleString()} 포함` : '세후'}</Text>}>
+          <LedgerCard title="이달 인건비" right={<Text type="supporting" color="secondary">{bonusGrandTotal>0 ? `세후, 상여 ${bonusGrandTotal.toLocaleString()} 포함${boostGrandTotal>0 ? ` (그중 부스트 시급 ${boostGrandTotal.toLocaleString()})` : ''}` : '세후'}</Text>}>
             <Ledger rows={<>
               <LedgerRow label="지급한 돈" note={`이달 가불 포함 · ${paidCount}명 지급 완료`} value={paidOutTotal}/>
               <LedgerRow label="아직 줄 돈" note={unpaidN ? `${unpaidN}명` : '없음'} value={unpaidTotal} tone={unpaidTotal ? 'accent' : undefined}/>
@@ -850,7 +854,7 @@ if(!isActive && !isRetired) return
         )
       })()}
 
-      {!loading && <BoostSummary month={curMonth} staff={employees}/>}
+      {!loading && <BoostSummary month={curMonth} staff={employees} onPaid={load}/>}
 
       {loading ? <Text color="secondary">불러오는 중...</Text> : (
         <VStack gap={3}>
@@ -892,7 +896,9 @@ if(!isActive && !isRetired) return
                             <Text type="supporting" color="secondary" hasTabularNumbers>기본 {(display.basePay||0).toLocaleString()} + 주휴 {(display.weeklyHoliday||0).toLocaleString()}</Text>
                           </>}
                       <Text type="supporting" color="secondary" hasTabularNumbers>세전 {(display.totalPay||0).toLocaleString()}원{(display.deduction?.total||0)>0 ? ` · 공제 −${(display.deduction?.total||0).toLocaleString()}원` : ''}</Text>
-                      {bonusTotal>0 && <Text type="supporting" color="secondary" hasTabularNumbers>상여 +{bonusTotal.toLocaleString()}원 (세금 −{(deductionWithBonus?.total||0).toLocaleString()}원)</Text>}
+                      {boostOf(emp.uid)>0 && <Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>부스트 시급 +{boostOf(emp.uid).toLocaleString()}원</Text>}
+                      {bonusTotal-boostOf(emp.uid)>0 && <Text type="supporting" color="secondary" hasTabularNumbers>상여 +{(bonusTotal-boostOf(emp.uid)).toLocaleString()}원</Text>}
+                      {bonusTotal>0 && <Text type="supporting" color="secondary" hasTabularNumbers>(상여·부스트 포함 세금 −{(deductionWithBonus?.total||0).toLocaleString()}원)</Text>}
                       {advTotal>0 && <Text type="supporting" color="accent" hasTabularNumbers>가불 차감 −{advTotal.toLocaleString()}원{carryIn>0 ? ` (지난달에서 넘어온 ${carryIn.toLocaleString()}원 포함)` : ''}</Text>}
                       {carriedOut>0 && <HStack gap={1} vAlign="center"><Text type="supporting" color="secondary" hasTabularNumbers>초과 가불 {carriedOut.toLocaleString()}원 → {mLabel(p?.carriedTo||nextYm(curMonth))}로 넘김</Text><Button size="sm" variant="ghost" label="되돌리기" isDisabled={saving} onClick={()=>undoCarry(emp)}/></HStack>}
                       <Text type="large" weight="bold" color={remain<0 ? 'accent' : 'primary'} hasTabularNumbers>{advTotal>0 || bonusTotal>0 ? '최종 지급' : '실수령'} {remain.toLocaleString()}원</Text>

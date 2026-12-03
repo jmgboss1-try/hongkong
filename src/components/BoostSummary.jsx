@@ -8,14 +8,16 @@ import { Text } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { Table } from '@astryxdesign/core/Table'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { DEFAULT_BOOST, computeBoost, syncBoostMonth } from '../lib/boost'
+import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses } from '../lib/boost'
 import { perfectStreaks } from '../lib/avatarRules'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 
-export default function BoostSummary({ month, staff }) {
+// onPaid: 상여에 넣은 뒤 급여관리를 다시 불러오게
+export default function BoostSummary({ month, staff, onPaid }) {
   const nav = useNavigate()
   const [data, setData] = useState(null)
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     let off = false
     ;(async () => {
@@ -34,21 +36,32 @@ export default function BoostSummary({ month, staff }) {
   const paid = data.m.paid || {}
   const rows = people.map(p => {
     const r = res.byUid[p.uid] || { wage: 0, points: 0, items: [] }, pd = paid[p.uid] || {}
-    return { id: p.uid, name: p.name, n: r.items.length, wage: r.wage, wagePaid: pd.wage || 0, points: r.points, pointsPaid: pd.points || 0 }
-  }).filter(r => r.n > 0 || r.wagePaid || r.pointsPaid)
+    return { id: p.uid, name: p.name, n: r.items.length, wage: r.wage, wagePaid: pd.wage || 0 }
+  }).filter(r => r.n > 0 || r.wagePaid)
   if (!rows.length) return null
   const notYet = rows.reduce((a, r) => a + Math.max(0, r.wage - r.wagePaid), 0)
+  async function pay() {
+    const list = rows.map(r => ({ uid: r.id, amount: r.wage - r.wagePaid, name: r.name })).filter(r => r.amount > 0)
+    if (!list.length) return
+    if (!window.confirm(`${list.map(r => `${r.name} ${won(r.amount)}`).join(', ')}\n\n${+month.slice(5)}월 상여에 넣을까요?`)) return
+    setBusy(true)
+    try {
+      const np = await addBoostToBonuses(month, list, paid)
+      setData(d => ({ ...d, m: { ...d.m, paid: np } }))
+      onPaid?.()
+    } catch (e) { console.error(e); alert('넣지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
   return (
-    <LedgerCard title="이번 달 매출 부스트" right={<Button size="sm" label="부스트 탭" onClick={() => nav('/boost')}/>}>
+    <LedgerCard title="이번 달 매출 부스트 (시급)" right={<HStack gap={1}>{notYet > 0 && <Button size="sm" variant="primary" label={`남은 ${won(notYet)} 상여에 넣기`} isDisabled={busy} onClick={pay}/>}<Button size="sm" label="부스트 탭" onClick={() => nav('/boost')}/></HStack>}>
       <Table data={rows} idKey="id" density="compact" columns={[
         { key: 'name', header: '이름', renderCell: r => <Text weight="semibold">{r.name}</Text> },
         { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.n}번</Text> },
         { key: 'wage', header: '시급 부스트', renderCell: r => <Text hasTabularNumbers>{won(r.wage)}</Text> },
         { key: 'paid', header: '상여에 넣음', renderCell: r => <Text hasTabularNumbers color={r.wagePaid >= r.wage ? 'primary' : 'accent'}>{won(r.wagePaid)}{r.wage > r.wagePaid ? ` (남은 ${won(r.wage - r.wagePaid)})` : ''}</Text> },
-        { key: 'points', header: '포인트', renderCell: r => <Text hasTabularNumbers>{r.points}P{r.pointsPaid ? ` (준 ${r.pointsPaid}P)` : ''}</Text> },
       ]}/>
       <HStack><Text type="supporting" color="secondary">
-        상여에 넣은 시급 부스트는 위 인건비와 각 직원의 상여에 '매출 부스트'로 들어가 있어요.{notYet > 0 ? ` 아직 안 넣은 ${won(notYet)}은 인건비에 빠져 있어요. 부스트 탭 → 직원별에서 넣을 수 있어요.` : ''}
+        상여에 넣은 부스트 시급은 위 인건비와 아래 직원별 급여에 '부스트 시급'으로 따로 보이고, 세무 보고서에는 급여에 합산돼요.{notYet > 0 ? ` 아직 안 넣은 ${won(notYet)}은 인건비에 빠져 있어요. 오른쪽 위 버튼으로 넣으세요.` : ''}
       </Text></HStack>
     </LedgerCard>
   )

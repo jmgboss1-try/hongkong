@@ -1,8 +1,8 @@
-// 부스트 (/boost, 직원·사장님·매장계정): 오전·오후 타임 매출이 기준을 넘으면 그 타임에 일한 직원이 시급 추가나 포인트를 받음.
-// 그날 지각·조퇴하면 절반. 사장님이 설정에서 조건을 정하고, 달마다 '상여로 넣기'·'포인트 주기'로 지급. 계산은 src/lib/boost.js
+// 부스트 (/boost, 직원·사장님·매장계정): 오전·오후 타임 매출이 기준을 넘으면 그 타임에 일한 직원이 시급 추가를 받음.
+// 그날 지각·조퇴하면 절반. 사장님이 설정에서 조건을 정하고, '상여에 넣기'로 지급 (급여관리에서도 가능). 계산은 src/lib/boost.js
 import { useEffect, useState } from 'react'
 import { db } from '../firebase'
-import { doc, getDoc, setDoc, getDocs, collection, arrayUnion } from 'firebase/firestore'
+import { doc, getDoc, setDoc, getDocs, collection } from 'firebase/firestore'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -21,10 +21,9 @@ import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses } from '../lib/boost'
 import { perfectStreaks } from '../lib/avatarRules'
 import { DateInput } from '@astryxdesign/core/DateInput'
-import { syncPayslipsQuiet } from '../lib/privateInfo'
 
 const pad = n => String(n).padStart(2, '0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -89,12 +88,12 @@ export default function Boost() {
   if (!isOwner && todayStr < start) return (
     <AstryxPage>
     <VStack gap={4} maxWidth={720}>
-      <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 오르거나 포인트를 받아요"/>
+      <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 올라가요"/>
       <Card>
         <VStack gap={3} hAlign="center">
           <Badge variant="info" label="곧 시작해요"/>
           <Text type="display-3" justify="center">{startLabel}부터 열려요</Text>
-          <Text color="secondary" justify="center">그날부터 오전·오후 타임 매출이 목표를 넘으면, 그 타임에 일한 사람은 시급이 오르거나 포인트를 받아요.</Text>
+          <Text color="secondary" justify="center">그날부터 오전·오후 타임 매출이 목표를 넘으면, 그 타임에 일한 사람은 시급이 올라가요.</Text>
           <Text color="secondary" justify="center">지각·조퇴 없이 제시간에 일할수록 더 많이 받아요. 조건은 시작하는 날 여기에 나와요.</Text>
         </VStack>
       </Card>
@@ -126,32 +125,11 @@ export default function Boost() {
     if (!window.confirm(`${rows.map(r => `${nameOf(r.uid)} ${won(r.amount)}`).join(', ')}\n\n${+month.slice(5)}월 상여에 넣을까요?`)) return
     setBusy(true)
     try {
-      const bs = await getDoc(doc(db, 'bonuses', month)), b = bs.exists() ? bs.data() : {}
-      const [y, m] = month.split('-').map(Number), last = `${month}-${pad(new Date(y, m, 0).getDate())}`
-      for (const r of rows) b[r.uid] = [...(b[r.uid] || []), { id: `boost-${newId()}`, date: last, amount: r.amount, memo: `${m}월 매출 부스트 (시급 추가)` }]
-      await setDoc(doc(db, 'bonuses', month), b)
-      syncPayslipsQuiet(month)
-      const np = { ...paid }; for (const r of rows) np[r.uid] = { ...(np[r.uid] || {}), wage: (np[r.uid]?.wage || 0) + r.amount, at: new Date().toISOString() }
-      await setDoc(doc(db, 'boost', month), { paid: np }, { merge: true })
-      setMdoc(d => ({ ...d, paid: np })); setMsg('상여에 넣었어요. 급여관리에서 확인할 수 있어요.')
+      const np = await addBoostToBonuses(month, rows, paid)
+      setMdoc(d => ({ ...d, paid: np })); setMsg('상여에 넣었어요. 급여관리에서 부스트 시급으로 따로 보여요.')
     } catch (e) { console.error(e); alert('넣지 못했어요. 다시 시도해 주세요.') }
     setBusy(false)
   }
-  async function payPoints() {
-    const rows = staff.map(s => ({ uid: s.uid, amount: (res.byUid[s.uid]?.points || 0) - (paid[s.uid]?.points || 0) })).filter(r => r.amount > 0)
-    if (!rows.length) return alert('새로 줄 포인트 부스트가 없어요')
-    if (!window.confirm(`${rows.map(r => `${nameOf(r.uid)} ${r.amount}P`).join(', ')}\n\n포인트로 줄까요?`)) return
-    setBusy(true)
-    try {
-      const now = new Date(), date = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`
-      for (const r of rows) await setDoc(doc(db, 'points', r.uid), { games: arrayUnion({ id: `boost-${month}-${r.uid}-${newId()}`, date, amount: r.amount, note: `${+month.slice(5)}월 매출 부스트` }) }, { merge: true })
-      const np = { ...paid }; for (const r of rows) np[r.uid] = { ...(np[r.uid] || {}), points: (np[r.uid]?.points || 0) + r.amount, at: new Date().toISOString() }
-      await setDoc(doc(db, 'boost', month), { paid: np }, { merge: true })
-      setMdoc(d => ({ ...d, paid: np })); setMsg('포인트를 줬어요. 포인트 탭에 바로 보여요.')
-    } catch (e) { console.error(e); alert('주지 못했어요. 다시 시도해 주세요.') }
-    setBusy(false)
-  }
-
   // ── 설정 (사장님) ──
   const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), rules: cfg.rules || [] })))
   const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
@@ -160,9 +138,9 @@ export default function Boost() {
       split: edit.split || DEFAULT_BOOST.split,
       penaltyPct: Math.max(0, Math.min(100, +edit.penaltyPct || 0)),
       startDate: edit.startDate || DEFAULT_BOOST.startDate,
-      extra: { streakPct: +edit.extra.streakPct || 0, streakMax: +edit.extra.streakMax || 0, tenure: (edit.extra.tenure || []).filter(t => +t.months > 0 && +t.pct > 0).map(t => ({ months: +t.months, pct: +t.pct })) },
+      extra: { streakPct: +edit.extra.streakPct || 0, streakMax: +edit.extra.streakMax || 0, tenure: (edit.extra.tenure || []).filter(t => +t.months > 0 && +t.pct > 0).map(t => ({ months: +t.months, pct: +t.pct })), noPerfect: { months: +(edit.extra.noPerfect?.months) || 0, pct: +(edit.extra.noPerfect?.pct) || 0 } },
       notice: (edit.notice || '').trim(),
-      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: r.kind, amount: +r.amount, on: r.on !== false })),
+      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
     }
     setBusy(true)
     try { await setDoc(doc(db, 'boost', 'config'), clean); setCfg({ ...DEFAULT_BOOST, ...clean }); setEdit(null); setMsg('부스트 조건을 저장했어요') }
@@ -176,13 +154,13 @@ export default function Boost() {
     for (const it of u.items) { const k = it.rule.name || SLOT_LABEL[it.rule.slot]; byRule[k] = (byRule[k] || 0) + 1 }
     return { uid, n: u.items.length, half: u.items.filter(it => it.half).length, byRule }
   }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
-  const rewardText = x => [x.wage ? `+${won(x.wage)}` : '', x.points ? `+${x.points}P` : ''].filter(Boolean).join(' · ')
+  const rewardText = x => `+${won(x.wage)}`
   const tabs = isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트']]
 
   return (
     <AstryxPage>
     <VStack gap={4} maxWidth={900}>
-      <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 오르거나 포인트를 받아요" right={<MonthNav value={month} options={monthOpts} onChange={setMonth} label={mLabel}/>}/>
+      <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 올라가요" right={<MonthNav value={month} options={monthOpts} onChange={setMonth} label={mLabel}/>}/>
       {msg && <Banner status="info" title={msg} isDismissable onDismiss={() => setMsg('')}/>}
       {isOwner && todayStr < start && <Banner status="warning" title={`직원·매장 계정에는 ${startLabel}부터 보여요`} description="그 전까지는 '곧 시작해요' 안내만 보이고, 부스트도 그날부터 계산돼요. 공개일은 설정에서 바꿀 수 있어요."/>}
 
@@ -197,7 +175,7 @@ export default function Boost() {
                   <Text type="supporting" weight="bold" color="secondary">{r.name || SLOT_LABEL[r.slot]}</Text>
                   <Text type="supporting" color="secondary">{SLOT_LABEL[r.slot]} 매출</Text>
                   <Text type="display-3" hasTabularNumbers>{manLabel(+r.threshold)} 넘으면</Text>
-                  <Text type="large" weight="bold" color="accent" hasTabularNumbers>{r.kind === 'wage' ? `시급 +${(+r.amount).toLocaleString('ko-KR')}원` : `${(+r.amount).toLocaleString('ko-KR')}포인트`}</Text>
+                  <Text type="large" weight="bold" color="accent" hasTabularNumbers>시급 +{(+r.amount).toLocaleString('ko-KR')}원</Text>
                 </VStack>
               </Card>
             ))}
@@ -208,6 +186,7 @@ export default function Boost() {
             <Text weight="bold">오래·성실하게 일하면 더 받아요</Text>
             <Text type="supporting" hasTabularNumbers>연속 개근: {streakText}</Text>
             <Text type="supporting" hasTabularNumbers>근속: {tierText}</Text>
+            <Text type="supporting" weight="semibold">지난달 개근이 먼저예요: 지난달 개근을 못 했으면 근속 추가는 {extraOf(cfg).noPerfect?.months ?? 6}개월 이상 +{extraOf(cfg).noPerfect?.pct ?? 5}%만 붙어요.</Text>
             <Text type="supporting" color="secondary">둘은 더해져서 모든 부스트에 붙어요. 예: 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}%. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
           </VStack>
         </Card>
@@ -222,8 +201,8 @@ export default function Boost() {
           <VStack gap={1}>
             <Text type="supporting" weight="bold" color="secondary">{mLabel(month)} 내 추가 부스트</Text>
             <Text type="display-3" color={myEx.total > 0 ? 'accent' : 'secondary'} hasTabularNumbers>+{myEx.total}%</Text>
-            <Text type="supporting" hasTabularNumbers>연속 개근 {myEx.streak}달 +{myEx.streakPart}% · 근속 {myEx.tenureM >= 12 ? `${Math.floor(myEx.tenureM / 12)}년${myEx.tenureM % 12 ? ` ${myEx.tenureM % 12}개월` : ''}` : `${myEx.tenureM}개월`} +{myEx.tenurePart}%</Text>
-            {isCurMonth(month) && <Text type="supporting" weight="semibold">{myEx.streak < (+ex.streakMax || 0) ? `이번 달도 개근하면 다음 달은 연속 ${myEx.streak + 1}달, +${Math.min(myEx.streak + 1, +ex.streakMax) * (+ex.streakPct || 0)}%가 돼요` : '연속 개근 최대예요. 이번 달도 개근하면 그대로 유지돼요'}</Text>}
+            <Text type="supporting" hasTabularNumbers>{myEx.reduced ? '지난달 개근 못 함 · ' : `연속 개근 ${myEx.streak}달 +${myEx.streakPart}% · `}근속 {myEx.tenureM >= 12 ? `${Math.floor(myEx.tenureM / 12)}년${myEx.tenureM % 12 ? ` ${myEx.tenureM % 12}개월` : ''}` : `${myEx.tenureM}개월`} +{myEx.tenurePart}%</Text>
+            {isCurMonth(month) && <Text type="supporting" weight="semibold">{`이번 달 개근하면 다음 달은 +${bonusParts(cfg, myEx.streak + 1, myEx.tenureM).total}%예요 (연속 개근 ${Math.min(myEx.streak + 1, +ex.streakMax || 0)}달${bonusParts(cfg, myEx.streak + 1, myEx.tenureM).tenurePart ? ` + 근속 ${bonusParts(cfg, myEx.streak + 1, myEx.tenureM).tenurePart}%` : ''}). 빠지면 근속 몫만 남아요.`}</Text>}
           </VStack>
         </Card>
       )}
@@ -262,7 +241,6 @@ export default function Boost() {
         <LedgerCard title={`${mLabel(month)} 내 부스트`}>
           <Ledger rows={<>
             <LedgerRow label="시급 부스트" value={me.wage} text={won(me.wage)}/>
-            <LedgerRow label="포인트 부스트" text={`${me.points.toLocaleString('ko-KR')}P`}/>
           </>}/>
           {me.items.length === 0 ? <Text color="secondary">이 달에 받은 부스트가 없어요.</Text> : (
             <List hasDividers edge="flush">
@@ -274,7 +252,7 @@ export default function Boost() {
               ))}
             </List>
           )}
-          {(paid[user.uid]?.wage || paid[user.uid]?.points) ? <Text type="supporting" color="secondary">지급됨: {paid[user.uid]?.wage ? `상여 ${won(paid[user.uid].wage)}` : ''}{paid[user.uid]?.wage && paid[user.uid]?.points ? ' · ' : ''}{paid[user.uid]?.points ? `${paid[user.uid].points}P` : ''}</Text> : <Text type="supporting" color="secondary">시급 부스트는 사장님이 확인한 뒤 그 달 급여의 상여로 들어가요.</Text>}
+          {paid[user.uid]?.wage ? <Text type="supporting" color="secondary">급여 상여에 들어감: {won(paid[user.uid].wage)}</Text> : <Text type="supporting" color="secondary">시급 부스트는 사장님이 확인한 뒤 그 달 급여의 상여로 들어가요.</Text>}
         </LedgerCard>
       )}
 
@@ -324,11 +302,9 @@ export default function Boost() {
             { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id); return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
             { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.r.items.length}번{r.r.items.some(x => x.half) ? ` (절반 ${r.r.items.filter(x => x.half).length})` : ''}</Text> },
             { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
-            { key: 'points', header: '포인트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{r.r.points}P</Text>{r.p.points ? <Text type="supporting" color="secondary" hasTabularNumbers>줌 {r.p.points}P</Text> : null}</VStack> },
           ]}/>
           <HStack gap={2} wrap="wrap">
             <Button variant="primary" label="시급 부스트를 상여에 넣기" isDisabled={busy} onClick={payWage}/>
-            <Button label="포인트 부스트 주기" isDisabled={busy} onClick={payPoints}/>
           </HStack>
           <Text type="supporting" color="secondary">이미 넣은 만큼은 빼고 새로 생긴 부스트만 넣어요. 달 중간에 넣어도 되고, 달이 끝난 뒤 한 번에 넣어도 돼요.</Text>
         </LedgerCard>
@@ -357,7 +333,11 @@ export default function Boost() {
                     </HStack>
                   ))}
                   <HStack><Button size="sm" label="+ 근속 단계" onClick={() => setEdit(e => ({ ...e, extra: { ...e.extra, tenure: [...(e.extra.tenure || []), { months: '', pct: '' }] } }))}/></HStack>
-                  <Text type="supporting" color="secondary">연속 개근(지난달까지)과 근속 중 가장 높은 단계를 더해서 모든 부스트에 붙여요. 근속 12개월 = 1년.</Text>
+                  <HStack gap={2} wrap="wrap" vAlign="end">
+                    <TextInput label="지난달 개근 못 했을 때: 근속 몇 개월 이상" inputMode="numeric" width={260} value={String(edit.extra.noPerfect?.months ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, noPerfect: { ...(e.extra.noPerfect || {}), months: moneyIn(v) } } }))}/>
+                    <TextInput label="추가 (%)" inputMode="numeric" width={100} value={String(edit.extra.noPerfect?.pct ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, noPerfect: { ...(e.extra.noPerfect || {}), pct: moneyIn(v) } } }))}/>
+                  </HStack>
+                  <Text type="supporting" color="secondary">지난달 개근이면 연속 개근과 근속 중 가장 높은 단계를 더해서 붙여요. 개근을 못 했으면 위 근속 한 줄만 붙어요. 근속 12개월 = 1년.</Text>
                 </VStack>
               </Card>
               <HStack><DateInput label="공개일 (이 날부터 직원에게 보이고 부스트를 셈)" value={edit.startDate || ''} onChange={v => setEdit(e => ({ ...e, startDate: v || '' }))}/></HStack>
@@ -372,8 +352,7 @@ export default function Boost() {
                       <TextInput label="기준 매출 (원)" inputMode="numeric" width={150} value={moneyShow(r.threshold)} onChange={v => setRule(r.id, { threshold: moneyIn(v) })}/>
                     </HStack>
                     <HStack gap={2} wrap="wrap" vAlign="end">
-                      <Selector label="보상" value={r.kind} onChange={v => v && setRule(r.id, { kind: v })} options={[{ value: 'wage', label: '시급 추가 (원/시간)' }, { value: 'points', label: '포인트' }]}/>
-                      <TextInput label={r.kind === 'wage' ? '시급에 더할 금액 (원)' : '줄 포인트'} inputMode="numeric" width={160} value={moneyShow(r.amount)} onChange={v => setRule(r.id, { amount: moneyIn(v) })}/>
+                      <TextInput label="시급에 더할 금액 (원)" inputMode="numeric" width={160} value={moneyShow(r.amount)} onChange={v => setRule(r.id, { amount: moneyIn(v) })}/>
                       <CheckboxInput label="켜기" value={r.on !== false} onChange={v => setRule(r.id, { on: v })}/>
                       <Button size="sm" variant="ghost" label="이 조건 빼기" onClick={() => setEdit(e => ({ ...e, rules: e.rules.filter(x => x.id !== r.id) }))}/>
                     </HStack>
