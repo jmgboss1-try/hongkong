@@ -173,6 +173,7 @@ export default function Staff() {
     const ds = dateStr(d), ym = ds.slice(0,7), dd = ds.slice(8,10)
     const rec = att[ym]?.[u.uid]?.[dd] || null
     const override = plans[ym]?.shifts?.[u.uid]?.[dd] || null   // 근무표에서 직접 넣은 칸
+    const absent = plans[ym]?.absent?.[u.uid]?.[dd] || null     // 사장님이 '갑자기 빠짐'으로 표시한 날 {reason, at} (근무는 그대로 두어 결근으로 잡힘)
     const planned = rec?.schedStart ? { start:rec.schedStart, end:rec.schedEnd } : (rec?.in ? null : planFor(u, d, plans[ym], u.uid))
     const gaveAway = subs.find(r => r.requesterUid===u.uid && r.date===ds && r.confirmedUid)
     const seeking = subs.find(r => r.requesterUid===u.uid && r.date===ds && !r.confirmedUid)
@@ -193,7 +194,7 @@ export default function Staff() {
     const st = rec?.in ? dayStatus(rec, planned) : null
     const late = !rec?.in && planned && !gaveAway && !closed && !rec?.excused &&
       (past || (today && now.getHours()*60+now.getMinutes() > toMin(planned.start)))
-    return { ds, rec, planned, override, brk, gaveAway, seeking, covering, closed, shifts, past, today, st, missing: late }
+    return { ds, rec, planned, override, absent, brk, gaveAway, seeking, covering, closed, shifts, past, today, st, missing: late }
   }
 
   // ── 근무표 고치기 (사장) ──
@@ -251,6 +252,36 @@ export default function Staff() {
     } catch(err) { console.error(err); alert('저장하지 못했어요. 다시 시도해 주세요.') }
     setBusy(false)
   }
+  // '갑자기 빠짐': 근무표는 그대로(예정 근무가 남아 결근으로 잡힘) 두고 schedule/{달}.absent 에 사유만 남김. null 이면 표시 지우기
+  async function saveAbsent(val) {
+    const { uid, ds } = cellEdit, ym = ds.slice(0,7), dd = ds.slice(8,10)
+    setBusy(true)
+    try {
+      const field = { absent: { [uid]: { [dd]: val ?? deleteField() } } }
+      // 이미 '휴무'로 바꿔 둔 칸이면 휴무를 풀어 원래 근무로 되돌림 (그래야 결근으로 잡힘)
+      if (val && cellEdit.offOverride) field.shifts = { [uid]: { [dd]: deleteField() } }
+      await setDoc(doc(db,'schedule',ym), field, { merge:true })
+      setPlans(ps => {
+        const cur = { ...(ps[ym] || {}) }
+        const ab = { ...(cur.absent || {}) }, mine = { ...(ab[uid] || {}) }
+        if (val) mine[dd] = val; else delete mine[dd]
+        ab[uid] = mine; cur.absent = ab
+        if (val && cellEdit.offOverride) { const sh = { ...(cur.shifts || {}) }, m2 = { ...(sh[uid] || {}) }; delete m2[dd]; sh[uid] = m2; cur.shifts = sh }
+        return { ...ps, [ym]: cur }
+      })
+      setCellEdit(null)
+    } catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+  // 미리 말한 휴무: 칸을 휴무로 바꾸고 당일 결근 표시는 지움
+  async function saveOff() {
+    const { uid, ds } = cellEdit, ym = ds.slice(0,7), dd = ds.slice(8,10)
+    if (cellEdit.absent) {
+      await setDoc(doc(db,'schedule',ym), { absent: { [uid]: { [dd]: deleteField() } } }, { merge:true }).catch(e => console.error(e))
+      setPlans(ps => { const cur = { ...(ps[ym] || {}) }, ab = { ...(cur.absent || {}) }, mine = { ...(ab[uid] || {}) }; delete mine[dd]; ab[uid] = mine; cur.absent = ab; return { ...ps, [ym]: cur } })
+    }
+    await saveCell({ off:true })
+  }
   async function saveClose(val) {
     const { ds } = closeEdit
     await writePlan([{ d: new Date(+ds.slice(0,4), +ds.slice(5,7)-1, +ds.slice(8,10)), val }])
@@ -277,6 +308,7 @@ export default function Staff() {
       const s = c.shifts[0], inD = toDate(c.rec?.in), outD = toDate(c.rec?.out)
       let state, color
       if (outD) { state = `퇴근 ${hm(outD)}`; color = T.sub }
+      else if (c.absent && !inD) { state = '당일 결근 (오늘 못 와요)'; color = T.red }
       else if (inD) { state = `근무 중 · ${hm(inD)} 출근${c.st?.late ? ` (지각 ${c.st.late}분)` : ''}`; color = c.st?.late ? T.red : T.green }
       else if (s && s.end && nowMin >= endMinOf(s)) { state = '안 왔어요 (결근)'; color = T.red }
       else if (s && nowMin > toMin(s.start)) { state = `아직 안 옴 · ${nowMin - toMin(s.start)}분 지남`; color = T.red }
@@ -422,13 +454,14 @@ export default function Staff() {
                   {c.seeking && !c.gaveAway && !c.past && <Badge variant="warning" label="대타 구하는 중"/>}
                   {c.covering.map((v,k) => <Text key={k} type="supporting" weight="semibold" hasTabularNumbers>{v.start}~{v.end} {nameOf(v.for)} 대신</Text>)}
                   {inD && <Text type="supporting" hasTabularNumbers color={c.st?.late || c.st?.leftEarly ? 'accent' : 'secondary'}>{hm(inD)}~{outD ? hm(outD) : ''}{c.st?.late ? ` 지각${c.st.late}분` : ''}{c.st?.leftEarly ? ' 조퇴' : ''}</Text>}
-                  {c.missing && <Text type="supporting" weight="bold" color="accent">{c.past ? '결근' : '아직 안 옴'}</Text>}
+                  {c.absent && !c.rec?.in ? <Badge variant="error" label="당일 결근"/> : c.missing && <Text type="supporting" weight="bold" color="accent">{c.past ? '결근' : '아직 안 옴'}</Text>}
+                  {isOwner && c.absent?.reason && !c.rec?.in && <Text type="supporting" color="secondary">{c.absent.reason}</Text>}
                   {!c.planned && !c.override?.off && !c.covering.length && !inD && <Text color="secondary">{isOwner ? '+' : '·'}</Text>}
                 </VStack>
               )
               return isOwner
                 ? <ClickableCard label={`${u.name} ${d.getMonth()+1}/${d.getDate()} 시간 바꾸기`} variant="transparent" padding={1}
-                    onClick={()=>setCellEdit({ uid:u.uid, ds:c.ds, start:c.planned?.start || '', end:c.planned?.end || '', override:!!c.override, ...recFields(c.rec) })}>{body}</ClickableCard>
+                    onClick={()=>setCellEdit({ uid:u.uid, ds:c.ds, start:c.planned?.start || '', end:c.planned?.end || '', override:!!c.override, offOverride:!!c.override?.off, absent:c.absent, ...recFields(c.rec) })}>{body}</ClickableCard>
                 : body
             }
             return (
@@ -473,10 +506,32 @@ export default function Staff() {
               <VStack gap={1}><Text type="label">퇴근 (선택)</Text><TimeSelect value={cellEdit.end} onChange={v=>setCellEdit(x=>({...x,end:v}))} label="퇴근 예정" clearable/></VStack>
               <HStack gap={2} wrap="wrap">
                 <Button variant="primary" label="저장" isDisabled={busy} onClick={()=>{ if(!cellEdit.start) return alert('출근 시각을 골라주세요'); saveCell({ start:cellEdit.start, end:cellEdit.end || null }) }}/>
-                <Button label="휴무" isDisabled={busy} onClick={()=>saveCell({ off:true })}/>
+                <Button label="휴무" isDisabled={busy} onClick={()=>{ if (cellEdit.ds <= dateStr(new Date(now.getFullYear(), now.getMonth(), now.getDate()+1))) setCellEdit(x=>({...x, askOff:true, reason:x.absent?.reason || ''})); else saveCell({ off:true }) }}/>
                 {cellEdit.override && <Button label="기본으로" isDisabled={busy} onClick={()=>saveCell(null)}/>}
                 <Button variant="ghost" label="취소" onClick={()=>setCellEdit(null)}/>
               </HStack>
+              {cellEdit.askOff && (
+                <Card variant="muted">
+                  <VStack gap={2}>
+                    <Text weight="bold">미리 말한 휴무인가요, 갑자기 빠진 건가요?</Text>
+                    <Text type="supporting" color="secondary">미리 말한 휴무는 쉬는 날로 바뀌어 개근이 유지돼요. 갑자기 빠진 건 근무를 그대로 두어 결근으로 남고, 이번 달 개근이 아니게 돼요.</Text>
+                    <HStack><Button label="미리 말한 휴무 (개근 유지)" isDisabled={busy} onClick={()=>saveOff()}/></HStack>
+                    <TextInput label="빠진 사유" isOptional placeholder="개인 사정, 아파서 등" value={cellEdit.reason || ''} onChange={v=>setCellEdit(x=>({...x, reason:v}))}/>
+                    <HStack gap={2} wrap="wrap">
+                      <Button variant="primary" label="갑자기 빠짐 (결근으로 남김)" isDisabled={busy} onClick={()=>saveAbsent({ reason:(cellEdit.reason || '').trim(), at:new Date().toISOString() })}/>
+                      <Button variant="ghost" label="돌아가기" onClick={()=>setCellEdit(x=>({...x, askOff:false}))}/>
+                    </HStack>
+                    <Text type="supporting" color="secondary">사정을 봐주고 싶으면 나중에 근무관리 → 출퇴근에서 그날을 '결근 아님'으로 바꾸면 돼요.</Text>
+                  </VStack>
+                </Card>
+              )}
+              {cellEdit.absent && !cellEdit.askOff && (
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  <Badge variant="error" label="당일 결근으로 표시됨"/>
+                  {cellEdit.absent.reason && <Text type="supporting" color="secondary">{cellEdit.absent.reason}</Text>}
+                  <Button size="sm" variant="ghost" label="표시 지우기" isDisabled={busy} onClick={()=>saveAbsent(null)}/>
+                </HStack>
+              )}
             </VStack>
               </LayoutContent>}/>
           </Dialog>
