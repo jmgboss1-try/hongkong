@@ -3,12 +3,12 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../firebase'
 import { doc, getDoc } from 'firebase/firestore'
-import { HStack } from '@astryxdesign/core/Layout'
+import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { Table } from '@astryxdesign/core/Table'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses } from '../lib/boost'
+import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses, wageForMonth } from '../lib/boost'
 import { perfectStreaks } from '../lib/avatarRules'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
@@ -31,12 +31,12 @@ export default function BoostSummary({ month, staff, onPaid }) {
     return () => { off = true }
   }, [month, (staff || []).length])  // eslint-disable-line react-hooks/exhaustive-deps
   if (!data || !(data.cfg.rules || []).length) return null
-  const people = (staff || []).map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate }))
+  const people = (staff || []).map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate, baseWage: wageForMonth(s, month) }))  // 급여관리 직원 목록에는 시급(개인 정보)이 합쳐져 있음
   const res = computeBoost({ ym: month, cfg: data.cfg, days: data.m.days || {}, att: data.att, staff: people, streaks: data.streaks })
   const paid = data.m.paid || {}
   const rows = people.map(p => {
-    const r = res.byUid[p.uid] || { wage: 0, points: 0, items: [] }, pd = paid[p.uid] || {}
-    return { id: p.uid, name: p.name, n: r.items.length, wage: r.wage, wagePaid: pd.wage || 0 }
+    const r = res.byUid[p.uid] || { wage: 0, extra: 0, points: 0, items: [] }, pd = paid[p.uid] || {}
+    return { id: p.uid, name: p.name, n: r.items.length, wage: r.wage, extra: r.extra, wagePaid: pd.wage || 0 }
   }).filter(r => r.n > 0 || r.wagePaid)
   if (!rows.length) return null
   const notYet = rows.reduce((a, r) => a + Math.max(0, r.wage - r.wagePaid), 0)
@@ -57,7 +57,7 @@ export default function BoostSummary({ month, staff, onPaid }) {
       <Table data={rows} idKey="id" density="compact" columns={[
         { key: 'name', header: '이름', renderCell: r => <Text weight="semibold">{r.name}</Text> },
         { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.n}번</Text> },
-        { key: 'wage', header: '시급 부스트', renderCell: r => <Text hasTabularNumbers>{won(r.wage)}</Text> },
+        { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.wage)}</Text>{r.extra > 0 && <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.extra)}</Text>}</VStack> },
         { key: 'paid', header: '상여에 넣음', renderCell: r => <Text hasTabularNumbers color={r.wagePaid >= r.wage ? 'primary' : 'accent'}>{won(r.wagePaid)}{r.wage > r.wagePaid ? ` (남은 ${won(r.wage - r.wagePaid)})` : ''}</Text> },
       ]}/>
       <HStack><Text type="supporting" color="secondary">

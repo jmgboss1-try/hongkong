@@ -21,7 +21,8 @@ import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth } from '../lib/boost'
+import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import { DateInput } from '@astryxdesign/core/DateInput'
 
@@ -50,6 +51,7 @@ export default function Boost() {
   const [tab, setTab] = useState('today')
   const [edit, setEdit] = useState(null)        // 설정 편집 사본
   const [busy, setBusy] = useState(false)
+  const [priv, setPriv] = useState({})         // uid → 개인 정보 (시급). 사장님은 전원, 직원은 본인만
   const [streaks, setStreaks] = useState({})   // uid → 이 달 시작 기준 연속 개근 개월
   const [msg, setMsg] = useState('')
   const monthOpts = (() => { const out = [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 11); for (let i = 0; i < 12; i++) { out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() + 1) } return out })()
@@ -73,6 +75,9 @@ export default function Boost() {
         us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, ...u }) })
         people.sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'))
         setStaff(people)
+        // 시급: 추가 % 를 기본 시급에 붙이므로 필요. 매장계정은 못 읽음 (금액도 안 보여 줌)
+        if (isOwner) loadPrivateMap().then(m => { if (!off) setPriv(m || {}) }).catch(e => console.warn('시급을 못 불러왔어요', e))
+        else if (!isStore) { const meU = people.find(p => p.uid === user.uid); loadMyPrivate(user.uid, meU).then(m => { if (!off) setPriv({ [user.uid]: m || {} }) }).catch(() => {}) }
         // 연속 개근 (지난달부터 거꾸로): 이 달 1일 기준
         perfectStreaks(people, new Date(+month.slice(0,4), +month.slice(5,7) - 1, 1)).then(st => { if (!off) setStreaks(st) }).catch(e => console.warn('연속 개근을 못 셌어요', e))
       } catch (e) { console.error(e); setMsg('불러오지 못했어요. 새로고침해 주세요.') }
@@ -102,13 +107,15 @@ export default function Boost() {
   )
 
   const days = mdoc.days || {}
-  const res = computeBoost({ ym: month, cfg, days, att, staff, streaks })
+  const withWage = staff.map(u => ({ ...u, baseWage: priv[u.uid] ? wageForMonth({ ...u, ...priv[u.uid] }, month) : 0 }))
+  const res = computeBoost({ ym: month, cfg, days, att, staff: withWage, streaks })
   const ex = extraOf(cfg)
   const refDate = isCurMonth(month) ? new Date() : new Date(+month.slice(0,4), +month.slice(5,7), 0)
   const extraOfUid = uid => { const u = staff.find(x => x.uid === uid); return { streak: streaks[uid] || 0, tenureM: tenureAt(u?.joinDate, refDate), ...bonusParts(cfg, streaks[uid] || 0, tenureAt(u?.joinDate, refDate)) } }
   const tierText = (ex.tenure || []).filter(t => +t.months > 0).sort((a, b) => a.months - b.months).map(t => `${+t.months % 12 === 0 ? `${+t.months / 12}년` : `${t.months}개월`} +${t.pct}%`).join(' · ')
   const streakText = Array.from({ length: +ex.streakMax || 0 }, (_, i) => `${i + 1}달${i + 1 === +ex.streakMax ? ' 이상' : ''} +${(i + 1) * (+ex.streakPct || 0)}%`).join(' · ')
   const myEx = !isOwner && !isStore ? extraOfUid(user.uid) : null
+  const myWage = withWage.find(u => u.uid === user.uid)?.baseWage || 0
   const rules = (cfg.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
   const nameOf = uid => staff.find(s => s.uid === uid)?.name || '—'
   const isCur = month === thisMonth()
@@ -187,7 +194,7 @@ export default function Boost() {
             <Text type="supporting" hasTabularNumbers>연속 개근: {streakText}</Text>
             <Text type="supporting" hasTabularNumbers>근속: {tierText}</Text>
             <Text type="supporting" weight="semibold">지난달 개근이 먼저예요: 지난달 개근을 못 했으면 근속 추가는 {extraOf(cfg).noPerfect?.months ?? 6}개월 이상 +{extraOf(cfg).noPerfect?.pct ?? 5}%만 붙어요.</Text>
-            <Text type="supporting" color="secondary">둘은 더해져서 모든 부스트에 붙어요. 예: 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}%. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
+            <Text type="supporting" color="secondary">둘을 더한 %가 내 시급에 붙어요. 부스트를 달성한 타임에 일한 시간에만 붙고, 평소 시간은 원래 시급 그대로예요. 예: 시급 12,000원, 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}% → 그 타임엔 시급 +{(12000 * bonusParts(cfg, +ex.streakMax || 0, 12).total / 100).toLocaleString('ko-KR')}원이 조건 금액에 더해져요. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
           </VStack>
         </Card>
         <Text type="supporting" color="secondary">
@@ -199,8 +206,9 @@ export default function Boost() {
       {myEx && (
         <Card>
           <VStack gap={1}>
-            <Text type="supporting" weight="bold" color="secondary">{mLabel(month)} 내 추가 부스트</Text>
+            <Text type="supporting" weight="bold" color="secondary">{mLabel(month)} 내 추가 부스트 (부스트 타임 시급에)</Text>
             <Text type="display-3" color={myEx.total > 0 ? 'accent' : 'secondary'} hasTabularNumbers>+{myEx.total}%</Text>
+            {myEx.total > 0 && myWage > 0 && <Text weight="semibold" hasTabularNumbers>{`시급 ${myWage.toLocaleString('ko-KR')}원 × ${myEx.total}% = 부스트 타임마다 시간당 +${Math.round(myWage * myEx.total / 100).toLocaleString('ko-KR')}원 더`}</Text>}
             <Text type="supporting" hasTabularNumbers>{myEx.reduced ? '지난달 개근 못 함 · ' : `연속 개근 ${myEx.streak}달 +${myEx.streakPart}% · `}근속 {myEx.tenureM >= 12 ? `${Math.floor(myEx.tenureM / 12)}년${myEx.tenureM % 12 ? ` ${myEx.tenureM % 12}개월` : ''}` : `${myEx.tenureM}개월`} +{myEx.tenurePart}%</Text>
             {isCurMonth(month) && <Text type="supporting" weight="semibold">{`이번 달 개근하면 다음 달은 +${bonusParts(cfg, myEx.streak + 1, myEx.tenureM).total}%예요 (연속 개근 ${Math.min(myEx.streak + 1, +ex.streakMax || 0)}달${bonusParts(cfg, myEx.streak + 1, myEx.tenureM).tenurePart ? ` + 근속 ${bonusParts(cfg, myEx.streak + 1, myEx.tenureM).tenurePart}%` : ''}). 빠지면 근속 몫만 남아요.`}</Text>}
           </VStack>
@@ -247,7 +255,7 @@ export default function Boost() {
               {[...me.items].sort((a, b) => a.dd < b.dd ? 1 : -1).map((x, i) => (
                 <ListItem key={i}
                   label={<Text weight="semibold" hasTabularNumbers>{dayLabel(month, x.dd)} · {x.rule.name || SLOT_LABEL[x.rule.slot]}</Text>}
-                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} 매출 {won(x.sales)} · 일한 시간 {hoursLabel(x.mins)}{x.bonus ? ` · 추가 +${x.bonus}%` : ''}{x.half ? ` · ${x.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%` : ''}</Text>}
+                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} 매출 {won(x.sales)} · 일한 시간 {hoursLabel(x.mins)} · 조건 {won(x.base)}{x.extra ? ` + 시급 ${x.bonus}% ${won(x.extra)}` : ''}{x.half ? ` · ${x.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%` : ''}</Text>}
                   endContent={<Badge variant={x.half ? 'warning' : 'success'} label={rewardText(x)}/>}/>
               ))}
             </List>
@@ -282,7 +290,7 @@ export default function Boost() {
                     <Badge variant="success" label={x.rule.name || SLOT_LABEL[x.rule.slot]}/>
                     <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} {won(x.sales)} (목표 {won(x.rule.threshold)})</Text>
                   </HStack>
-                  {isOwner || isStore
+                  {isOwner
                     ? (x.people.length ? <Text type="supporting" hasTabularNumbers>{x.people.map(p => `${nameOf(p.uid)} ${rewardText(p)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>)
                     : <VStack gap={0}>
                         {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
@@ -299,9 +307,9 @@ export default function Boost() {
         <LedgerCard title={`${mLabel(month)} 직원별 부스트`}>
           <Table data={staff.map(s => ({ id: s.uid, ...s, r: res.byUid[s.uid] || { wage: 0, points: 0, items: [] }, p: paid[s.uid] || {} }))} idKey="id" density="compact" columns={[
             { key: 'name', header: '이름', renderCell: r => <Text weight="semibold">{r.name}</Text> },
-            { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id); return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
+            { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id), w = withWage.find(u => u.uid === r.id)?.baseWage || 0; return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%{e.total > 0 && w > 0 ? ` (시간당 +${Math.round(w * e.total / 100).toLocaleString('ko-KR')}원)` : ''}</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
             { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.r.items.length}번{r.r.items.some(x => x.half) ? ` (절반 ${r.r.items.filter(x => x.half).length})` : ''}</Text> },
-            { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
+            { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.r.extra > 0 ? <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.r.extra)}</Text> : null}{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
           ]}/>
           <HStack gap={2} wrap="wrap">
             <Button variant="primary" label="시급 부스트를 상여에 넣기" isDisabled={busy} onClick={payWage}/>
