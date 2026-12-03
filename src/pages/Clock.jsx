@@ -10,6 +10,7 @@ import { db } from '../firebase'
 import { doc, getDoc, setDoc, deleteField, serverTimestamp } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
 import ClockAvatar from '../components/ClockAvatar'
+import ClockNotices from '../components/ClockNotices'
 import { DEFAULT_RADIUS, ymOf, ddOf, hm, toDate, planFor, breakForShift, calcRecord, applyRecord, distanceM, getPosition } from '../lib/attendance'
 
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -189,6 +190,7 @@ export default function Clock() {
       {result.kind === 'back' && big('다시 출근했어요', hm(toDate(r.splitBack)), true)}
 
       <Legacy><ClockAvatar uid={user?.uid} me={me} kind={result.kind === 'back' ? 'in' : result.kind} rec={r}/></Legacy>
+      <ClockNotices uid={user?.uid} me={me} kind={result.kind}/>
 
       <List hasDividers edge="flush">
         {[

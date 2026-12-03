@@ -22,6 +22,7 @@ import { collection, getDocs, getDoc, doc, setDoc } from 'firebase/firestore'
 import GradeBadge from '../astryx/GradeBadge'
 import { loadPrivateMap, withPrivate, saveUser } from '../lib/privateInfo'
 import { insuranceFor } from '../lib/payDeduction'
+import { certStatus } from '../lib/healthCert'
 import ContractManager from '../components/ContractManager'
 import EmploymentCert from '../components/EmploymentCert'
 
@@ -102,6 +103,14 @@ function SetPasswordBox({ m }) {
   )
 }
 
+// 보건증: 30일 안에 끝나거나 끝났으면 표시
+function CertBadge({ date }) {
+  const c = certStatus(date)
+  if (c.level === 'expired') return <Badge variant="error" label="보건증 만료"/>
+  if (c.level === 'soon') return <Badge variant="warning" label={`보건증 ${c.daysLeft}일 남음`}/>
+  return null
+}
+
 function MemberCard({ m, onEdit, onRetire }) {
   const [showDetail, setShowDetail] = useState(false)
   const [paper, setPaper] = useState(null)   // 'contract' | 'cert' (근로계약서·재직증명서 창)
@@ -112,6 +121,7 @@ function MemberCard({ m, onEdit, onRetire }) {
     ['이메일', m.email||'—'],
     ['계좌번호', m.account||'—'],
     ['주민번호', maskSSN(m.ssn)],
+    ['보건증', m.healthCertDate ? `${m.healthCertDate} 검진 · ${certStatus(m.healthCertDate).until}까지` : '미입력'],
     ...(m.payType==='fixed'
       ? [['월 고정급', `${(m.fixedSalary||0).toLocaleString()}원`]]
       : [['시급', `${(m.wage||10030).toLocaleString()}원`], ['평균 근무시간', `${m.avgHours||8}h/일`]]),
@@ -125,6 +135,7 @@ function MemberCard({ m, onEdit, onRetire }) {
             <HStack gap={2} vAlign="center" wrap="wrap">
               <Heading level={4}>{m.name}</Heading>
               <GradeBadge joinDate={m.joinDate}/><RoleBadge role={m.role}/>
+              <CertBadge date={m.healthCertDate}/>
             </HStack>
             <Text type="supporting" color="secondary">입사일: {m.joinDate||'미입력'} · 근속 {tenure}</Text>
           </VStack>
@@ -333,6 +344,7 @@ export default function Members() {
         email: form.email || '',
         account: form.account || '',
         ssn: form.ssn || '',
+        healthCertDate: form.healthCertDate || '',
         avgHours: newAvgHours,
         workDays: newWorkDays,
         holidayBase: form.holidayBase || 'contract',
@@ -507,6 +519,7 @@ export default function Members() {
                 ['연락처','text','phone',form.phone||''],
                 ['계좌번호','text','account',form.account||''],
                 ['주민등록번호','text','ssn',form.ssn||''],
+                ['보건증 검진일','date','healthCertDate',form.healthCertDate||''],
                 ...((form.payType||'hourly')==='fixed'
                   ? [['월 고정급 (원)','number','fixedSalary',form.fixedSalary||0]]
                   : [['시급','number','wage',form.wage||10030], ['평균근무시간(h/일)','decimal','avgHours',form.avgHours||8]]),

@@ -3,6 +3,7 @@ import { db } from '../firebase'
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore'
 import Avatar from '../components/Avatar'
 import ClockAvatar from '../components/ClockAvatar'
+import ClockNotices from '../components/ClockNotices'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { AVATAR_CSS, defaultLook } from '../lib/avatar'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
@@ -124,7 +125,8 @@ export default function AvatarManage() {
                   <Text type="display-1" color={pv.when === 'leave' ? 'primary' : 'accent'} hasTabularNumbers>{t}</Text>
                 </VStack>
                 <Legacy><ClockAvatar key={u.uid} uid={u.uid} me={u} kind={pv.when === 'leave' ? 'out' : 'in'} preview={{ rules, streak: streaks[u.uid] || 0, when: pv.when, pick: pv.pick }}/></Legacy>
-                <Text type="supporting" color="secondary">아래로는 예정·출근·퇴근 시각이 나와요. 실제 화면에서 대사는 그날 날짜에 따라 하나가 골라져요.</Text>
+                <ClockNotices key={u.uid + pv.when} uid={u.uid} me={u} kind={pv.when === 'leave' ? 'out' : 'in'} preview/>
+                <Text type="supporting" color="secondary">알림은 이 직원의 지금 실제 기록으로 만들어요 (급여 확정·보건증·이번 달 근태·퇴근 때 다음 근무). 아래로는 예정·출근·퇴근 시각이 나와요. 실제 화면에서 대사는 그날 날짜에 따라 하나가 골라져요.</Text>
               </VStack>
             </Card>
             <Text type="supporting" color="secondary">'새로 열렸어요' 상자는 개근·근속으로 새로 쓸 수 있게 된 아이템·대사가 있을 때만 떠요 (위 미리보기는 이 직원이 다음에 찍을 때 뜰 것). 대사는 아래 '대사'에서, 옷·소품 기준은 '지급 기준'에서 바꿔요.</Text>
