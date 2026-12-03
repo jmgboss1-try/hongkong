@@ -98,48 +98,51 @@ export function lateOrLeft(rec) {
 //  결과 { byDay:{ dd:[{ rule, sales, hit, people:[{uid, mins, half, wage, points}] }] }, byUid:{ uid:{ wage, points, items:[…] } } }
 //  streaks: { uid: 이 달 시작 기준 연속 개근 개월 } (없으면 0), staff 항목에 joinDate 가 있으면 근속 추가
 //  staff 항목의 baseWage(기본 시급)가 있으면 추가 % 를 그 시급에 붙임 (모르면 0: 다른 사람 시급을 못 읽는 계정)
-//  한 사람의 하루에 같은 시간이 여러 조건에 걸려도 시급 % 는 한 번만 (오전·오후 시간 기준)
+//  오전·오후 조건이 둘 다 달성돼도 한 사람은 더 많이 받는 타임 하나만 (같으면 오전). 하루 전체 조건은 그와 따로 더 받음
+//  시급 % 는 하루에 한 번: 하루 전체 조건을 받으면 그날 일한 시간 전부, 아니면 고른 타임에 일한 시간
 //  wage = (조건 금액 × 시간) + (기본 시급 × 추가% × 아직 % 안 붙은 시간), 지각·조퇴면 둘 다 penaltyPct%
 export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = new Date() }) {
   const rules = (cfg?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
-  const order = { day: 0, am: 1, pm: 2 }
   const split = cfg?.split || DEFAULT_BOOST.split
   const pct = cfg?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
-  const ids = new Set(staff.map(s => s.uid))
   const byDay = {}, byUid = {}
   const start = boostStart(cfg)
   for (const dd of Object.keys(days || {}).sort()) {
     if (`${ym}-${dd}` < start) continue
     const s = days[dd]
-    const covered = {}   // uid → { am, pm } 이미 시급 % 를 붙인 타임
     const list = rules.map(rule => ({ rule, sales: s?.[rule.slot] || 0, hit: (s?.[rule.slot] || 0) >= +rule.threshold, people: [] }))
-    // 하루 전체 조건이 먼저 % 를 가져가도록 순서대로 계산 (보여 주는 순서는 그대로)
-    for (const x of [...list].sort((a, b) => (order[a.rule.slot] ?? 9) - (order[b.rule.slot] ?? 9))) {
-      if (!x.hit) continue
-      const rule = x.rule
-      for (const [uid, recs] of Object.entries(att || {})) {
-        if (!ids.has(uid)) continue
-        const rec = recs?.[dd]; if (!rec?.in) continue
-        const mins = minsFor(rec, rule.slot, split, now)
-        if (mins <= 0) continue
-        const { late, left } = lateOrLeft(rec)
-        const half = late || left
-        const who = staff.find(q => q.uid === uid)
-        const bonus = bonusParts(cfg, streaks[uid] || 0, tenureAt(who?.joinDate, new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd))).total
-        const cv = covered[uid] || (covered[uid] = { am: false, pm: false })
-        const parts = rule.slot === 'day' ? ['am', 'pm'] : [rule.slot]
-        let extraMins = 0
-        for (const p of parts) if (!cv[p]) { extraMins += minsFor(rec, p, split, now); cv[p] = true }
-        const k = half ? pct / 100 : 1
-        const base = Math.round(+rule.amount * mins / 60 * k)
-        const baseWage = +who?.baseWage || 0
-        const extra = bonus > 0 && baseWage > 0 ? Math.round(baseWage * bonus / 100 * extraMins / 60 * k) : 0
-        const wage = base + extra   // 보상은 시급 추가만 (포인트 보상은 없앰)
-        const points = 0
-        x.people.push({ uid, mins, half, late, left, bonus, base, extra, extraMins, baseWage, wage, points })
+    const hits = list.filter(x => x.hit)
+    if (!hits.length) { byDay[dd] = list; continue }
+    for (const who of staff) {
+      const uid = who.uid
+      const rec = att?.[uid]?.[dd]; if (!rec?.in) continue
+      const { late, left } = lateOrLeft(rec)
+      const half = late || left, k = half ? pct / 100 : 1
+      const bonus = bonusParts(cfg, streaks[uid] || 0, tenureAt(who?.joinDate, new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd))).total
+      const baseWage = +who?.baseWage || 0
+      const m = { am: minsFor(rec, 'am', split, now), pm: minsFor(rec, 'pm', split, now) }
+      m.day = minsFor(rec, 'day', split, now)
+      const extraFor = mins => bonus > 0 && baseWage > 0 ? Math.round(baseWage * bonus / 100 * mins / 60 * k) : 0
+      const baseFor = (rule, mins) => Math.round(+rule.amount * mins / 60 * k)
+      const dayHits = hits.filter(x => x.rule.slot === 'day' && m.day > 0)
+      // 오전·오후는 둘 중 하나만: 그 사람이 더 많이 받는 쪽 (같으면 오전). 하루 전체 조건은 따로 더 받음
+      const slotPay = sl => hits.filter(x => x.rule.slot === sl && m[sl] > 0).reduce((a, x) => a + baseFor(x.rule, m[sl]), 0) + (dayHits.length ? 0 : extraFor(m[sl]))
+      const amHits = hits.filter(x => x.rule.slot === 'am' && m.am > 0), pmHits = hits.filter(x => x.rule.slot === 'pm' && m.pm > 0)
+      const pick = amHits.length && pmHits.length ? (slotPay('pm') > slotPay('am') ? 'pm' : 'am') : amHits.length ? 'am' : pmHits.length ? 'pm' : null
+      const skipped = amHits.length && pmHits.length ? (pick === 'am' ? 'pm' : 'am') : null
+      const paidList = [...dayHits, ...(pick === 'am' ? amHits : pick === 'pm' ? pmHits : [])]
+      let extraLeft = true   // 시급 % 는 하루에 한 번: 하루 전체 조건이 있으면 그날 일한 시간 전부, 없으면 고른 타임 시간
+      for (const x of paidList) {
+        const rule = x.rule, mins = m[rule.slot]
+        const extraMins = extraLeft ? (dayHits.length ? m.day : m[pick]) : 0
+        extraLeft = false
+        const base = baseFor(rule, mins), extra = extraFor(extraMins)
+        const wage = base + extra, points = 0   // 보상은 시급 추가만
+        const item = { uid, mins, half, late, left, bonus, base, extra, extraMins, baseWage, wage, points, skipped }
+        x.people.push(item)
         const u = byUid[uid] || (byUid[uid] = { wage: 0, base: 0, extra: 0, points: 0, items: [] })
-        u.wage += wage; u.base += base; u.extra += extra; u.points += points
-        u.items.push({ dd, rule, sales: x.sales, mins, half, late, left, bonus, base, extra, extraMins, baseWage, wage, points })
+        u.wage += wage; u.base += base; u.extra += extra
+        u.items.push({ dd, rule, sales: x.sales, ...item })
       }
     }
     byDay[dd] = list

@@ -194,11 +194,11 @@ export default function Boost() {
             <Text type="supporting" hasTabularNumbers>연속 개근: {streakText}</Text>
             <Text type="supporting" hasTabularNumbers>근속: {tierText}</Text>
             <Text type="supporting" weight="semibold">지난달 개근이 먼저예요: 지난달 개근을 못 했으면 근속 추가는 {extraOf(cfg).noPerfect?.months ?? 6}개월 이상 +{extraOf(cfg).noPerfect?.pct ?? 5}%만 붙어요.</Text>
-            <Text type="supporting" color="secondary">둘을 더한 %가 내 시급에 붙어요. 부스트를 달성한 타임에 일한 시간에만 붙고, 평소 시간은 원래 시급 그대로예요. 예: 시급 12,000원, 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}% → 그 타임엔 시급 +{(12000 * bonusParts(cfg, +ex.streakMax || 0, 12).total / 100).toLocaleString('ko-KR')}원이 조건 금액에 더해져요. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
+            <Text type="supporting" color="secondary">둘을 더한 %가 내 시급에 붙어요. 부스트를 받은 타임에 일한 시간에만 붙고(하루 전체 조건을 받은 날은 그날 일한 시간 전부), 평소 시간은 원래 시급 그대로예요. 예: 시급 12,000원, 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}% → 그 타임엔 시급 +{(12000 * bonusParts(cfg, +ex.streakMax || 0, 12).total / 100).toLocaleString('ko-KR')}원이 조건 금액에 더해져요. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
           </VStack>
         </Card>
         <Text type="supporting" color="secondary">
-          오전 타임 = 얼리 + 오전 + 미들 매출 ({cfg.split} 전에 일한 시간), 오후 타임 = 나머지 ({cfg.split}부터). 시급 추가는 그 타임에 일한 시간만큼 받아요.
+          오전 타임 = 얼리 + 오전 + 미들 매출 ({cfg.split} 전에 일한 시간), 오후 타임 = 나머지 ({cfg.split}부터). 시급 추가는 그 타임에 일한 시간만큼 받아요. 오전·오후 조건이 둘 다 달성돼도 한 사람은 더 많이 받는 타임 하나만 받고(나머지 시간은 원래 시급), 하루 전체 조건을 달성하면 그건 따로 더 받아요.
           {+cfg.penaltyPct < 100 ? ` 그날 지각하거나 조퇴하면 ${cfg.penaltyPct}%만 받아요.` : ''}
         </Text>
       </LedgerCard>
@@ -255,7 +255,7 @@ export default function Boost() {
               {[...me.items].sort((a, b) => a.dd < b.dd ? 1 : -1).map((x, i) => (
                 <ListItem key={i}
                   label={<Text weight="semibold" hasTabularNumbers>{dayLabel(month, x.dd)} · {x.rule.name || SLOT_LABEL[x.rule.slot]}</Text>}
-                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} 매출 {won(x.sales)} · 일한 시간 {hoursLabel(x.mins)} · 조건 {won(x.base)}{x.extra ? ` + 시급 ${x.bonus}% ${won(x.extra)}` : ''}{x.half ? ` · ${x.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%` : ''}</Text>}
+                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} 매출 {won(x.sales)} · 일한 시간 {hoursLabel(x.mins)} · 조건 {won(x.base)}{x.extra ? ` + 시급 ${x.bonus}% ${won(x.extra)}` : ''}{x.half ? ` · ${x.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%` : ''}{x.skipped ? ` · ${SLOT_LABEL[x.skipped]}도 달성했지만 하나만 받아요` : ''}</Text>}
                   endContent={<Badge variant={x.half ? 'warning' : 'success'} label={rewardText(x)}/>}/>
               ))}
             </List>
