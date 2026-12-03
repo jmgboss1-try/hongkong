@@ -19,6 +19,7 @@ import { PhoneReceiveDialog } from '../astryx/PhotoField'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
 import { chLabels, isNewChannels, ETC_HINT, HALL_HINT, CHANGE_NOTICE_UNTIL } from '../lib/revenueChannels'
+import { syncBoostQuiet } from '../lib/boost'
 
 const pad = n => String(n).padStart(2,'0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -200,6 +201,7 @@ export default function RevenueInput() {
       // 오늘 날짜 칸만 저장 (다른 날짜는 건드리지 않음)
       await setDoc(doc(db,'revenue',today), { [targetDD]: newRow }, { merge:true })
       setData({ ...latest, [targetDD]: newRow })
+      syncBoostQuiet(today, { ...latest, [targetDD]: newRow })   // 부스트 탭이 보는 오전·오후 매출 요약
       const label = (targetDD !== todayDD ? `${+targetDD}일 ` : '') + sessionInfo[activeSession].label
       const id = Date.now()
       setStamp({ id, label, amount: kioskVal + delSum + posVal })

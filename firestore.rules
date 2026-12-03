@@ -126,6 +126,13 @@ service cloud.firestore {
       }
     }
 
+    // 매출 부스트: boost/config(조건)·{YYYY-MM}(days = 오전·오후 매출 요약, paid = 지급 기록). 직원·매장계정도 읽음,
+    // 매장계정은 매출을 저장할 때 그 달 요약(days)만 고쳐 씀. 조건·지급은 사장님만
+    match /boost/{id} {
+      allow read: if isMember();
+      allow write: if isStore() && id.matches('^[0-9]{4}-[0-9]{2}$') && changed().hasOnly(['days']);
+    }
+
     // ───── 매장 운영 (매장계정·직원) ─────
     match /checklist/{id} {
       allow read: if isMember();

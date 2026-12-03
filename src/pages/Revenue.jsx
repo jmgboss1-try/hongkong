@@ -16,6 +16,7 @@ import { db } from '../firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
 import RevenuePace from '../components/RevenuePace'
+import { syncBoostQuiet } from '../lib/boost'
 import { monthLabels, monthScheme, mixedLabel, isAfterCut, chLabels, ETC_HINT, HALL_HINT } from '../lib/revenueChannels'
 
 const pad = n => String(n).padStart(2,'0')
@@ -201,6 +202,7 @@ export default function Revenue() {
       }
       const newData = { ...data, [targetDay]: newRow }
       await setDoc(doc(db,'revenue',curMonth), newData)
+      syncBoostQuiet(curMonth, newData)
       setData(newData)
       setKiosk(''); setDel(''); setPos('')
       setBaemin(''); setCoupang(''); setYogiyo(''); setDdangyeo('')
@@ -272,6 +274,7 @@ export default function Revenue() {
       delete newData[dd]
     }
     await setDoc(doc(db,'revenue',curMonth), newData)
+    syncBoostQuiet(curMonth, newData)
     setData(newData)
   }
 
