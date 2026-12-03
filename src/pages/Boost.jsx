@@ -21,7 +21,8 @@ import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart } from '../lib/boost'
+import { DateInput } from '@astryxdesign/core/DateInput'
 import { syncPayslipsQuiet } from '../lib/privateInfo'
 
 const pad = n => String(n).padStart(2, '0')
@@ -77,6 +78,25 @@ export default function Boost() {
 
   if (!cfg) return <AstryxPage><Text color="secondary">{msg || '불러오는 중...'}</Text></AstryxPage>
 
+  // 공개 전: 직원·매장계정은 안내만 (사장님은 미리 보고 설정)
+  const start = boostStart(cfg), todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}` })()
+  const startLabel = `${+start.slice(5,7)}월 ${+start.slice(8)}일 (${DAYS_KR[new Date(+start.slice(0,4), +start.slice(5,7) - 1, +start.slice(8,10)).getDay()]})`
+  if (!isOwner && todayStr < start) return (
+    <AstryxPage>
+    <VStack gap={4} maxWidth={720}>
+      <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 오르거나 포인트를 받아요"/>
+      <Card>
+        <VStack gap={3} hAlign="center">
+          <Badge variant="info" label="곧 시작해요"/>
+          <Text type="display-3" justify="center">{startLabel}부터 열려요</Text>
+          <Text color="secondary" justify="center">그날부터 오전·오후 타임 매출이 목표를 넘으면, 그 타임에 일한 사람은 시급이 오르거나 포인트를 받아요.</Text>
+          <Text color="secondary" justify="center">지각·조퇴 없이 제시간에 일할수록 더 많이 받아요. 조건은 시작하는 날 여기에 나와요.</Text>
+        </VStack>
+      </Card>
+    </VStack>
+    </AstryxPage>
+  )
+
   const days = mdoc.days || {}
   const res = computeBoost({ ym: month, cfg, days, att, staff })
   const rules = (cfg.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
@@ -122,12 +142,13 @@ export default function Boost() {
   }
 
   // ── 설정 (사장님) ──
-  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', rules: cfg.rules || [] })))
+  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), rules: cfg.rules || [] })))
   const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
   async function saveSettings() {
     const clean = {
       split: edit.split || DEFAULT_BOOST.split,
       penaltyPct: Math.max(0, Math.min(100, +edit.penaltyPct || 0)),
+      startDate: edit.startDate || DEFAULT_BOOST.startDate,
       notice: (edit.notice || '').trim(),
       rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: r.kind, amount: +r.amount, on: r.on !== false })),
     }
@@ -151,6 +172,7 @@ export default function Boost() {
     <VStack gap={4} maxWidth={900}>
       <PageHeader title="부스트" sub="매출이 기준을 넘은 타임에 일한 사람은 시급이 오르거나 포인트를 받아요" right={<MonthNav value={month} options={monthOpts} onChange={setMonth} label={mLabel}/>}/>
       {msg && <Banner status="info" title={msg} isDismissable onDismiss={() => setMsg('')}/>}
+      {isOwner && todayStr < start && <Banner status="warning" title={`직원·매장 계정에는 ${startLabel}부터 보여요`} description="그 전까지는 '곧 시작해요' 안내만 보이고, 부스트도 그날부터 계산돼요. 공개일은 설정에서 바꿀 수 있어요."/>}
 
       <Banner status="info" title="부스트 조건은 바뀔 수 있어요" description={cfg.notice || DEFAULT_NOTICE}/>
 
@@ -288,6 +310,7 @@ export default function Boost() {
                 <VStack gap={1}><Text type="label">오전·오후 나누는 시각</Text><TimeSelect value={edit.split} onChange={v => setEdit(e => ({ ...e, split: v }))} label="나누는 시각" step={30}/></VStack>
                 <TextInput label="지각·조퇴한 날 받는 비율 (%)" inputMode="numeric" width={200} value={String(edit.penaltyPct ?? '')} onChange={v => setEdit(e => ({ ...e, penaltyPct: moneyIn(v) }))}/>
               </HStack>
+              <HStack><DateInput label="공개일 (이 날부터 직원에게 보이고 부스트를 셈)" value={edit.startDate || ''} onChange={v => setEdit(e => ({ ...e, startDate: v || '' }))}/></HStack>
               <TextInput label="맨 위 안내 문구" isOptional placeholder={DEFAULT_NOTICE} value={edit.notice || ''} onChange={v => setEdit(e => ({ ...e, notice: v }))}/>
               <Text type="supporting" color="secondary">나누는 시각은 미들 매출을 적는 때쯤으로 맞추세요. 그 전에 일한 시간은 오전 타임, 그 뒤는 오후 타임으로 계산해요.</Text>
               {edit.rules.map((r, i) => (

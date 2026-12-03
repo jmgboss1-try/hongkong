@@ -8,7 +8,9 @@ import { db } from '../firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { toDate, recBreak } from './attendance'
 
-export const DEFAULT_BOOST = { split: '15:00', penaltyPct: 50, rules: [] }
+export const DEFAULT_BOOST = { split: '15:00', penaltyPct: 50, startDate: '2026-12-11', rules: [] }
+// 공개일: 이 날부터 직원·매장계정에 보이고, 이 날부터 부스트를 셈
+export const boostStart = cfg => cfg?.startDate || DEFAULT_BOOST.startDate
 export const SLOT_LABEL = { am: '오전 타임', pm: '오후 타임', day: '하루 전체' }
 const toMin = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0) }
 const sum3 = o => (o?.kiosk || 0) + (o?.del || 0) + (o?.pos || 0)
@@ -67,7 +69,9 @@ export function computeBoost({ ym, cfg, days, att, staff, now = new Date() }) {
   const pct = cfg?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
   const ids = new Set(staff.map(s => s.uid))
   const byDay = {}, byUid = {}
+  const start = boostStart(cfg)
   for (const dd of Object.keys(days || {}).sort()) {
+    if (`${ym}-${dd}` < start) continue
     const s = days[dd]
     byDay[dd] = rules.map(rule => {
       const sales = s?.[rule.slot] || 0, hit = sales >= +rule.threshold
