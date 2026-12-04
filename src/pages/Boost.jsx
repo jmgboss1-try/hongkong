@@ -24,6 +24,7 @@ import { useAuth } from '../AuthContext'
 import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
+import BoostCalc from '../components/BoostCalc'
 import { DateInput } from '@astryxdesign/core/DateInput'
 
 const pad = n => String(n).padStart(2, '0')
@@ -138,7 +139,7 @@ export default function Boost() {
     setBusy(false)
   }
   // ── 설정 (사장님) ──
-  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), rules: cfg.rules || [] })))
+  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), exclude: cfg.exclude || [], rules: cfg.rules || [] })))
   const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
   async function saveSettings() {
     const clean = {
@@ -147,6 +148,7 @@ export default function Boost() {
       startDate: edit.startDate || DEFAULT_BOOST.startDate,
       extra: { streakPct: +edit.extra.streakPct || 0, streakMax: +edit.extra.streakMax || 0, tenure: (edit.extra.tenure || []).filter(t => +t.months > 0 && +t.pct > 0).map(t => ({ months: +t.months, pct: +t.pct })), noPerfect: { months: +(edit.extra.noPerfect?.months) || 0, pct: +(edit.extra.noPerfect?.pct) || 0 } },
       notice: (edit.notice || '').trim(),
+      exclude: (edit.exclude || []).filter(Boolean),
       rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
     }
     setBusy(true)
@@ -162,7 +164,7 @@ export default function Boost() {
     return { uid, n: u.items.length, half: u.items.filter(it => it.half).length, byRule }
   }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
   const rewardText = x => `+${won(x.wage)}`
-  const tabs = isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트']]
+  const tabs = isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['calc', '계산기'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트'], ['calc', '계산기']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트'], ['calc', '계산기']]
 
   return (
     <AstryxPage>
@@ -203,7 +205,15 @@ export default function Boost() {
         </Text>
       </LedgerCard>
 
-      {myEx && (
+      {myEx && (cfg.exclude || []).includes(user.uid) && (
+        <Card>
+          <VStack gap={1}>
+            <Text weight="bold">이번엔 부스트 대상이 아니에요</Text>
+            <Text type="supporting" color="secondary">사장님이 정한 대로 지금은 부스트를 받지 않아요. 궁금한 점은 사장님께 물어봐 주세요.</Text>
+          </VStack>
+        </Card>
+      )}
+      {myEx && !(cfg.exclude || []).includes(user.uid) && (
         <Card>
           <VStack gap={1}>
             <Text type="supporting" weight="bold" color="secondary">{mLabel(month)} 내 추가 부스트 (부스트 타임 시급에)</Text>
@@ -243,6 +253,12 @@ export default function Boost() {
             </VStack>
           )}
         </LedgerCard>
+      )}
+
+      {tab === 'calc' && (
+        <BoostCalc key={myWage} cfg={cfg} rules={rules}
+          me={myEx ? { wage: myWage, streak: myEx.streak, tenureM: myEx.tenureM } : null}
+          people={isOwner ? withWage.map(u => { const e = extraOfUid(u.uid); return { uid: u.uid, name: u.name, wage: u.baseWage, streak: e.streak, tenureM: e.tenureM } }) : null}/>
       )}
 
       {tab === 'mine' && (
@@ -306,7 +322,7 @@ export default function Boost() {
       {tab === 'people' && isOwner && (
         <LedgerCard title={`${mLabel(month)} 직원별 부스트`}>
           <Table data={staff.map(s => ({ id: s.uid, ...s, r: res.byUid[s.uid] || { wage: 0, points: 0, items: [] }, p: paid[s.uid] || {} }))} idKey="id" density="compact" columns={[
-            { key: 'name', header: '이름', renderCell: r => <Text weight="semibold">{r.name}</Text> },
+            { key: 'name', header: '이름', renderCell: r => <HStack gap={1} vAlign="center"><Text weight="semibold">{r.name}</Text>{(cfg.exclude || []).includes(r.id) && <Badge variant="neutral" label="부스트 제외"/>}</HStack> },
             { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id), w = withWage.find(u => u.uid === r.id)?.baseWage || 0; return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%{e.total > 0 && w > 0 ? ` (시간당 +${Math.round(w * e.total / 100).toLocaleString('ko-KR')}원)` : ''}</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
             { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.r.items.length}번{r.r.items.some(x => x.half) ? ` (절반 ${r.r.items.filter(x => x.half).length})` : ''}</Text> },
             { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.r.extra > 0 ? <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.r.extra)}</Text> : null}{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
@@ -326,6 +342,18 @@ export default function Boost() {
                 <VStack gap={1}><Text type="label">오전·오후 나누는 시각</Text><TimeSelect value={edit.split} onChange={v => setEdit(e => ({ ...e, split: v }))} label="나누는 시각" step={30}/></VStack>
                 <TextInput label="지각·조퇴한 날 받는 비율 (%)" inputMode="numeric" width={200} value={String(edit.penaltyPct ?? '')} onChange={v => setEdit(e => ({ ...e, penaltyPct: moneyIn(v) }))}/>
               </HStack>
+              <Card variant="muted">
+                <VStack gap={2}>
+                  <Text weight="bold">부스트에서 뺄 직원</Text>
+                  <Text type="supporting" color="secondary">체크한 직원은 조건이 달성돼도 부스트를 받지 않아요 (그 직원 화면에는 '이번엔 부스트 대상이 아니에요'가 보여요). 날짜와 상관없이 그 직원의 모든 달 부스트 계산에서 빠지고, 체크를 풀면 다시 계산돼요. 이미 상여에 넣은 돈은 그대로예요.</Text>
+                  <HStack gap={3} wrap="wrap">
+                    {staff.map(u => (
+                      <CheckboxInput key={u.uid} label={u.name || '이름 없음'} value={(edit.exclude || []).includes(u.uid)}
+                        onChange={v => setEdit(e => ({ ...e, exclude: v ? [...new Set([...(e.exclude || []), u.uid])] : (e.exclude || []).filter(x => x !== u.uid) }))}/>
+                    ))}
+                  </HStack>
+                </VStack>
+              </Card>
               <Card variant="muted">
                 <VStack gap={2}>
                   <Text weight="bold">오래·성실하게 일한 사람 추가 (%)</Text>

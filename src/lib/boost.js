@@ -113,8 +113,10 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
     const list = rules.map(rule => ({ rule, sales: s?.[rule.slot] || 0, hit: (s?.[rule.slot] || 0) >= +rule.threshold, people: [] }))
     const hits = list.filter(x => x.hit)
     if (!hits.length) { byDay[dd] = list; continue }
+    const excluded = new Set(cfg?.exclude || [])   // 사장님이 부스트에서 뺀 직원
     for (const who of staff) {
       const uid = who.uid
+      if (excluded.has(uid)) continue
       const rec = att?.[uid]?.[dd]; if (!rec?.in) continue
       const { late, left } = lateOrLeft(rec)
       const half = late || left, k = half ? pct / 100 : 1
