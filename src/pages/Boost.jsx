@@ -21,7 +21,7 @@ import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
@@ -93,7 +93,7 @@ export default function Boost() {
   useEffect(() => {
     if (!boardReady) return
     const withW = staff.map(u => ({ ...u, baseWage: priv[u.uid] ? wageForMonth({ ...u, ...priv[u.uid] }, month) : 0 }))
-    saveBoostBoardQuiet(month, computeBoost({ ym: month, cfg, days: mdoc.days || {}, att, staff: withW, streaks }).byUid, mdoc.board)
+    saveBoostBoardQuiet(month, computeBoost({ ym: month, cfg, days: mdoc.days || {}, att, staff: withW, streaks, adjust: mdoc.adjust }).byUid, mdoc.board)
   }, [boardReady, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!cfg) return <AstryxPage><Text color="secondary">{msg || '불러오는 중...'}</Text></AstryxPage>
@@ -120,7 +120,7 @@ export default function Boost() {
 
   const days = mdoc.days || {}
   const withWage = staff.map(u => ({ ...u, baseWage: priv[u.uid] ? wageForMonth({ ...u, ...priv[u.uid] }, month) : 0 }))
-  const res = computeBoost({ ym: month, cfg, days, att, staff: withWage, streaks })
+  const res = computeBoost({ ym: month, cfg, days, att, staff: withWage, streaks, adjust: mdoc.adjust })
   const ex = extraOf(cfg)
   const refDate = isCurMonth(month) ? new Date() : new Date(+month.slice(0,4), +month.slice(5,7), 0)
   const extraOfUid = uid => { const u = staff.find(x => x.uid === uid); return { streak: streaks[uid] || 0, tenureM: tenureAt(u?.joinDate, refDate), ...bonusParts(cfg, streaks[uid] || 0, tenureAt(u?.joinDate, refDate)) } }
@@ -162,6 +162,7 @@ export default function Boost() {
       rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
     }
     setBusy(true)
+    clean.history = nextHistory(cfg, clean, todayStr)   // 오늘부터 이 설정, 지난 날은 그날 설정 그대로
     try { await setDoc(doc(db, 'boost', 'config'), clean); setCfg({ ...DEFAULT_BOOST, ...clean }); setEdit(null); setMsg('부스트 조건을 저장했어요') }
     catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
     setBusy(false)
@@ -269,7 +270,7 @@ export default function Boost() {
           <Ledger rows={<>
             <LedgerRow label="시급 부스트" value={me.wage} text={won(me.wage)}/>
           </>}/>
-          {me.items.length === 0 ? <Text color="secondary">이 달에 받은 부스트가 없어요.</Text> : (
+          {me.items.length === 0 && !(me.adjItems || []).length ? <Text color="secondary">이 달에 받은 부스트가 없어요.</Text> : (
             <List hasDividers edge="flush">
               {[...me.items].sort((a, b) => a.dd < b.dd ? 1 : -1).map((x, i) => (
                 <ListItem key={i}
@@ -278,6 +279,12 @@ export default function Boost() {
                   endContent={<Badge variant={x.half ? 'warning' : 'success'} label={rewardText(x)}/>}/>
               ))}
             </List>
+          )}
+          {(me.adjItems || []).length > 0 && (
+            <VStack gap={1}>
+              <Text type="supporting" weight="bold">사장님이 고친 금액</Text>
+              {me.adjItems.map(a => <Text key={a.id} type="supporting" hasTabularNumbers>{`${dayLabel(month, a.dd)} ${+a.amount > 0 ? '+' : ''}${won(+a.amount)}${a.note ? ` · ${a.note}` : ''}`}</Text>)}
+            </VStack>
           )}
           {paid[user.uid]?.wage ? <Text type="supporting" color="secondary">급여 상여에 들어감: {won(paid[user.uid].wage)}</Text> : <Text type="supporting" color="secondary">시급 부스트는 사장님이 확인한 뒤 그 달 급여의 상여로 들어가요.</Text>}
         </LedgerCard>
@@ -349,13 +356,16 @@ export default function Boost() {
             { key: 'name', header: '이름', renderCell: r => <HStack gap={1} vAlign="center"><Text weight="semibold">{r.name}</Text>{(cfg.exclude || []).includes(r.id) && <Badge variant="neutral" label="부스트 제외"/>}</HStack> },
             { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id), w = withWage.find(u => u.uid === r.id)?.baseWage || 0; return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%{e.total > 0 && w > 0 ? ` (시간당 +${Math.round(w * e.total / 100).toLocaleString('ko-KR')}원)` : ''}</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
             { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.r.items.length}번{r.r.items.some(x => x.half) ? ` (절반 ${r.r.items.filter(x => x.half).length})` : ''}</Text> },
-            { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.r.extra > 0 ? <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.r.extra)}</Text> : null}{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
+            { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.r.extra > 0 ? <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.r.extra)}</Text> : null}{r.r.adj ? <Text type="supporting" color="accent" hasTabularNumbers>사장님 조정 {r.r.adj > 0 ? '+' : ''}{won(r.r.adj)}</Text> : null}{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
           ]}/>
           <HStack gap={2} wrap="wrap">
             <Button variant="primary" label="시급 부스트를 상여에 넣기" isDisabled={busy} onClick={payWage}/>
           </HStack>
           <Text type="supporting" color="secondary">이미 넣은 만큼은 빼고 새로 생긴 부스트만 넣어요. 달 중간에 넣어도 되고, 달이 끝난 뒤 한 번에 넣어도 돼요.</Text>
         </LedgerCard>
+      )}
+      {tab === 'people' && isOwner && (
+        <AdjustCard month={month} staff={staff} adjust={mdoc.adjust || {}} paid={paid} onSaved={a => setMdoc(d => ({ ...d, adjust: a }))}/>
       )}
 
       {tab === 'settings' && isOwner && (
@@ -433,5 +443,54 @@ export default function Boost() {
       )}
     </VStack>
     </AstryxPage>
+  )
+}
+
+// 사장님이 부스트 금액을 직접 고치기 (설정이 잘못돼 너무 많거나 적게 나왔을 때). boost/{ym}.adjust = {uid: [{id, dd, amount, note, at}]}
+function AdjustCard({ month, staff, adjust, paid, onSaved }) {
+  const [f, setF] = useState({ uid: '', dd: '', sign: 'plus', amount: '', note: '' })
+  const [busy, setBusy] = useState(false)
+  const days = new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate()
+  const nameOf = uid => staff.find(s => s.uid === uid)?.name || '—'
+  async function write(uid, fn) {
+    setBusy(true)
+    try {
+      const cur = ((await getDoc(doc(db, 'boost', month))).data() || {}).adjust || {}   // 다시 읽고 그 사람 것만 바꿈
+      const list = fn(cur[uid] || [])
+      await setDoc(doc(db, 'boost', month), { adjust: { [uid]: list } }, { merge: true })
+      onSaved({ ...cur, [uid]: list })
+    } catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+  const add = () => {
+    const amt = Math.round(+f.amount || 0) * (f.sign === 'minus' ? -1 : 1)
+    if (!f.uid || !f.dd || !amt) return alert('직원, 날짜, 금액을 넣어 주세요')
+    write(f.uid, l => [...l, { id: Date.now().toString(36), dd: f.dd, amount: amt, note: f.note.trim(), at: new Date().toISOString() }])
+      .then(() => setF(x => ({ ...x, amount: '', note: '' })))
+  }
+  const all = Object.entries(adjust).flatMap(([uid, l]) => (l || []).map(a => ({ uid, ...a }))).sort((a, b) => a.dd < b.dd ? 1 : -1)
+  return (
+    <LedgerCard title="부스트 금액 고치기">
+      <Text type="supporting" color="secondary">지난 날의 부스트는 그날 설정으로 계산돼서, 다음에 조건을 바꿔도 달라지지 않아요. 설정이 잘못돼 너무 많거나 적게 나온 날은 여기서 더하거나 빼 주세요. 직원 화면의 내 부스트에 메모와 함께 보여요.</Text>
+      <HStack gap={2} wrap="wrap" vAlign="end">
+        <Selector label="직원" width={150} value={f.uid} onChange={v => setF(x => ({ ...x, uid: v || '' }))} options={[{ value: '', label: '고르세요' }, ...staff.map(u => ({ value: u.uid, label: u.name || '이름 없음' }))]}/>
+        <Selector label="날짜" width={110} value={f.dd} onChange={v => setF(x => ({ ...x, dd: v || '' }))} options={[{ value: '', label: '고르세요' }, ...Array.from({ length: days }, (_, i) => { const dd = pad(i + 1); return { value: dd, label: dayLabel(month, dd) } })]}/>
+        <Selector label="더하기·빼기" width={120} value={f.sign} onChange={v => v && setF(x => ({ ...x, sign: v }))} options={[{ value: 'plus', label: '더 주기 +' }, { value: 'minus', label: '빼기 −' }]}/>
+        <TextInput label="금액 (원)" inputMode="numeric" width={130} value={moneyShow(f.amount)} onChange={v => setF(x => ({ ...x, amount: moneyIn(v) }))}/>
+        <TextInput label="메모" isOptional placeholder="예: 조건 금액 잘못 넣음" width={220} value={f.note} onChange={v => setF(x => ({ ...x, note: v }))}/>
+        <Button variant="primary" label="고치기" isDisabled={busy} onClick={add}/>
+      </HStack>
+      {all.length > 0 && (
+        <List hasDividers edge="flush">
+          {all.map(a => (
+            <ListItem key={a.uid + a.id}
+              label={<Text weight="semibold" hasTabularNumbers>{nameOf(a.uid)} · {dayLabel(month, a.dd)} · {+a.amount > 0 ? '+' : ''}{won(+a.amount)}</Text>}
+              description={a.note ? <Text type="supporting" color="secondary">{a.note}</Text> : undefined}
+              endContent={<Button size="sm" variant="ghost" label="지우기" isDisabled={busy} onClick={() => window.confirm('이 조정을 지울까요?') && write(a.uid, l => l.filter(x => x.id !== a.id))}/>}/>
+          ))}
+        </List>
+      )}
+      {Object.values(paid || {}).some(p => p?.wage) && <Text type="supporting" color="secondary">이미 상여에 넣은 뒤 고쳤다면, 더 준 만큼은 '상여에 넣기'로 넣어지고 뺀 만큼은 급여관리 상여에서 직접 줄여 주세요.</Text>}
+    </LedgerCard>
   )
 }

@@ -48,7 +48,7 @@ export default function BoostCalc({ cfg, rules, me, people, myUid }) {
   const join = new Date(D.y, D.m - (+f.tenure || 0), D.d)
   const joinDate = `${join.getFullYear()}-${String(join.getMonth() + 1).padStart(2, '0')}-${String(join.getDate()).padStart(2, '0')}`
   const rec = { in: inD, out: outD, schedStart: f.late ? (() => { const t = new Date(inD.getTime() - 10 * 60000); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` })() : f.start }
-  const res = computeBoost({ ym: '2099-01', cfg: { ...cfg, startDate: '2000-01-01' }, days: { '05': sales }, att: { me: { '05': rec } },
+  const res = computeBoost({ ym: '2099-01', cfg: { ...cfg, startDate: '2000-01-01', history: null }, days: { '05': sales }, att: { me: { '05': rec } },
     staff: [{ uid: 'me', joinDate, baseWage: +f.wage || 0 }], streaks: { me: +f.streak || 0 }, now: outD })
   const r = res.byUid.me || { wage: 0, base: 0, extra: 0, items: [] }
   const pct = bonusParts(cfg, +f.streak || 0, +f.tenure || 0)
@@ -138,7 +138,7 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
   for (const r of rules || []) if (f.hit[r.id]) sales[r.slot] = Math.max(sales[r.slot], +r.threshold)
   const recs = Object.entries(data?.att || {}).filter(([dd, r]) => /^\d{2}$/.test(dd) && r?.in && r?.out).sort((a, b) => a[0] < b[0] ? -1 : 1)
   const join = (() => { const t = +f.tenure || 0, d = new Date(+f.ym.slice(0, 4), +f.ym.slice(5, 7) - 1 - t, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` })()
-  const res = computeBoost({ ym: f.ym, cfg: { ...cfg, startDate: '2000-01-01', exclude: [] }, days: Object.fromEntries(recs.map(([dd]) => [dd, sales])),
+  const res = computeBoost({ ym: f.ym, cfg: { ...cfg, startDate: '2000-01-01', exclude: [], history: null }, days: Object.fromEntries(recs.map(([dd]) => [dd, sales])),
     att: { [uid || 'x']: Object.fromEntries(recs) }, staff: [{ uid: uid || 'x', joinDate: join, baseWage: wage }], streaks: { [uid || 'x']: +f.streak || 0 } })
   const perDay = recs.map(([dd, r]) => {
     const its = (res.byUid[uid || 'x']?.items || []).filter(x => x.dd === dd)

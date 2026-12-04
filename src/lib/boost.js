@@ -72,7 +72,7 @@ export async function syncBoostMonth(ym, revenueDoc) {
 //  board = {uid: {wage, n}}, boardAt = 계산한 시각. 바뀐 게 있을 때만 씀
 export async function saveBoostBoard(ym, byUid, prev) {
   const board = {}
-  for (const [uid, u] of Object.entries(byUid || {})) if (u.items?.length) board[uid] = { wage: Math.round(u.wage || 0), n: u.items.length }
+  for (const [uid, u] of Object.entries(byUid || {})) if (u.items?.length || u.adj) board[uid] = { wage: Math.round(u.wage || 0), n: u.items.length }
   if (JSON.stringify(sortKeys(board)) === JSON.stringify(sortKeys(prev || {}))) return false
   await setDoc(doc(db, 'boost', ym), { board, boardAt: new Date().toISOString() }, { merge: true })
   return true
@@ -111,14 +111,48 @@ export function lateOrLeft(rec) {
 //  오전·오후 조건이 둘 다 달성돼도 한 사람은 더 많이 받는 타임 하나만 (같으면 오전). 하루 전체 조건은 그와 따로 더 받음
 //  시급 % 는 하루에 한 번: 하루 전체 조건을 받으면 그날 일한 시간 전부, 아니면 고른 타임에 일한 시간
 //  wage = (조건 금액 × 시간) + (기본 시급 × 추가% × 아직 % 안 붙은 시간), 지각·조퇴면 둘 다 penaltyPct%
-export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = new Date() }) {
-  const rules = (cfg?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
-  const split = cfg?.split || DEFAULT_BOOST.split
-  const pct = cfg?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
+// 조건은 날마다 바뀔 수 있음: 설정을 저장하면 그날부터 쓰는 값이 cfg.history 에 쌓임 ({from:'YYYY-MM-DD', rules, split, penaltyPct, extra})
+//  어떤 날의 부스트는 그날 기준 마지막 항목으로 계산 → 다음 날 조건을 바꿔도 이미 지난 날의 부스트는 안 바뀜
+export const HIST_FIELDS = ['rules', 'split', 'penaltyPct', 'extra']
+export function cfgOnDate(cfg, date) {
+  const h = cfg?.history || []
+  if (!h.length) return cfg
+  let e = null
+  for (const x of h) if (x.from <= date && (!e || x.from >= e.from)) e = x
+  if (!e) e = h.reduce((a, x) => (!a || x.from < a.from ? x : a), null)
+  const out = { ...cfg }
+  for (const k of HIST_FIELDS) if (e[k] !== undefined) out[k] = e[k]
+  return out
+}
+// 설정 저장 때 history 갱신: 처음이면 지금까지 값을 '처음부터'로 남기고, 오늘 항목은 덮어씀
+export function nextHistory(prevCfg, clean, today) {
+  let h = [...(prevCfg?.history || [])]
+  if (!h.length) h.push({ from: '2000-01-01', ...Object.fromEntries(HIST_FIELDS.map(k => [k, prevCfg?.[k] ?? (k === 'extra' ? DEFAULT_EXTRA : DEFAULT_BOOST[k] ?? [])])) })
+  h = h.filter(x => x.from !== today)
+  h.push({ from: today, ...Object.fromEntries(HIST_FIELDS.map(k => [k, clean[k]])) })
+  return h.sort((a, b) => a.from < b.from ? -1 : 1)
+}
+
+// 사장님이 직접 고친 금액: boost/{ym}.adjust = {uid: [{id, dd, amount(±원), note, at}]}. 계산 결과에 더함
+export function applyAdjust(res, adjust) {
+  for (const [uid, list] of Object.entries(adjust || {})) {
+    if (!Array.isArray(list) || !list.length) continue
+    const sum = list.reduce((a, x) => a + (Math.round(+x.amount) || 0), 0)
+    const u = res.byUid[uid] || (res.byUid[uid] = { wage: 0, base: 0, extra: 0, points: 0, items: [] })
+    u.adj = sum; u.adjItems = list; u.wage += sum
+  }
+  return res
+}
+
+export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = new Date(), adjust }) {
   const byDay = {}, byUid = {}
   const start = boostStart(cfg)
   for (const dd of Object.keys(days || {}).sort()) {
     if (`${ym}-${dd}` < start) continue
+    const dc = cfgOnDate(cfg, `${ym}-${dd}`)   // 그날 설정
+    const rules = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
+    const split = dc?.split || DEFAULT_BOOST.split
+    const pct = dc?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
     const s = days[dd]
     const list = rules.map(rule => ({ rule, sales: s?.[rule.slot] || 0, hit: (s?.[rule.slot] || 0) >= +rule.threshold, people: [] }))
     const hits = list.filter(x => x.hit)
@@ -130,7 +164,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
       const rec = att?.[uid]?.[dd]; if (!rec?.in) continue
       const { late, left } = lateOrLeft(rec)
       const half = late || left, k = half ? pct / 100 : 1
-      const bonus = bonusParts(cfg, streaks[uid] || 0, tenureAt(who?.joinDate, new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd))).total
+      const bonus = bonusParts(dc, streaks[uid] || 0, tenureAt(who?.joinDate, new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, +dd))).total
       const baseWage = +who?.baseWage || 0
       const m = { am: minsFor(rec, 'am', split, now), pm: minsFor(rec, 'pm', split, now) }
       m.day = minsFor(rec, 'day', split, now)
@@ -159,7 +193,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
     }
     byDay[dd] = list
   }
-  return { byDay, byUid, ym }
+  return applyAdjust({ byDay, byUid, ym }, adjust)
 }
 const minsFor = (rec, slot, split, now) => minutesInSlot(rec, slot, split, now)
 
