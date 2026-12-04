@@ -256,7 +256,7 @@ export default function Boost() {
       )}
 
       {tab === 'calc' && (
-        <BoostCalc key={myWage} cfg={cfg} rules={rules}
+        <BoostCalc key={myWage} cfg={cfg} rules={rules} myUid={myEx ? user.uid : null}
           me={myEx ? { wage: myWage, streak: myEx.streak, tenureM: myEx.tenureM } : null}
           people={isOwner ? withWage.map(u => { const e = extraOfUid(u.uid); return { uid: u.uid, name: u.name, wage: u.baseWage, streak: e.streak, tenureM: e.tenureM } }) : null}/>
       )}
