@@ -21,7 +21,7 @@ import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
@@ -54,6 +54,7 @@ export default function Boost() {
   const [busy, setBusy] = useState(false)
   const [priv, setPriv] = useState({})         // uid → 개인 정보 (시급). 사장님은 전원, 직원은 본인만
   const [streaks, setStreaks] = useState({})   // uid → 이 달 시작 기준 연속 개근 개월
+  const [ready, setReady] = useState({})       // 사장님: 이 달 시급·연속 개근을 다 불러왔는지 {priv, streaks: month}
   const [msg, setMsg] = useState('')
   const monthOpts = (() => { const out = [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 11); for (let i = 0; i < 12; i++) { out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() + 1) } return out })()
 
@@ -77,14 +78,22 @@ export default function Boost() {
         people.sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'))
         setStaff(people)
         // 시급: 추가 % 를 기본 시급에 붙이므로 필요. 매장계정은 못 읽음 (금액도 안 보여 줌)
-        if (isOwner) loadPrivateMap().then(m => { if (!off) setPriv(m || {}) }).catch(e => console.warn('시급을 못 불러왔어요', e))
+        if (isOwner) loadPrivateMap().then(m => { if (!off) { setPriv(m || {}); setReady(r => ({ ...r, priv: true })) } }).catch(e => console.warn('시급을 못 불러왔어요', e))
         else if (!isStore) { const meU = people.find(p => p.uid === user.uid); loadMyPrivate(user.uid, meU).then(m => { if (!off) setPriv({ [user.uid]: m || {} }) }).catch(() => {}) }
         // 연속 개근 (지난달부터 거꾸로): 이 달 1일 기준
-        perfectStreaks(people, new Date(+month.slice(0,4), +month.slice(5,7) - 1, 1)).then(st => { if (!off) setStreaks(st) }).catch(e => console.warn('연속 개근을 못 셌어요', e))
+        perfectStreaks(people, new Date(+month.slice(0,4), +month.slice(5,7) - 1, 1)).then(st => { if (!off) { setStreaks(st); setReady(r => ({ ...r, streaks: month })) } }).catch(e => console.warn('연속 개근을 못 셌어요', e))
       } catch (e) { console.error(e); setMsg('불러오지 못했어요. 새로고침해 주세요.') }
     })()
     return () => { off = true }
   }, [user?.uid, isOwner, isStore, month]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 사장님 화면이 열려 있으면 매장 화면(포스)용 '누가 얼마 받았나' 요약을 최신으로 저장 (매장계정은 시급을 못 읽음)
+  const boardReady = isOwner && cfg && ready.priv && ready.streaks === month && mdoc.days !== undefined
+  useEffect(() => {
+    if (!boardReady) return
+    const withW = staff.map(u => ({ ...u, baseWage: priv[u.uid] ? wageForMonth({ ...u, ...priv[u.uid] }, month) : 0 }))
+    saveBoostBoardQuiet(month, computeBoost({ ym: month, cfg, days: mdoc.days || {}, att, staff: withW, streaks }).byUid, mdoc.board)
+  }, [boardReady, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!cfg) return <AstryxPage><Text color="secondary">{msg || '불러오는 중...'}</Text></AstryxPage>
 
@@ -280,7 +289,28 @@ export default function Boost() {
         </LedgerCard>
       )}
 
-      {tab === 'month' && board.length > 0 && (
+      {tab === 'month' && isStore && (() => {
+        const sb = Object.entries(mdoc.board || {}).map(([uid, b]) => ({ uid, ...b })).filter(b => b.n > 0).sort((a, b) => b.wage - a.wage || b.n - a.n)
+        const at = mdoc.boardAt ? new Date(mdoc.boardAt) : null
+        return (
+          <LedgerCard title={`${mLabel(month)} 부스트로 더 받은 사람`}>
+            {sb.length === 0 ? <Text color="secondary">{board.length ? '사장님이 확인하면 금액이 나와요.' : '이 달에 부스트를 받은 사람이 없어요.'}</Text> : <>
+              <List hasDividers edge="flush">
+                {sb.map((b, i) => (
+                  <ListItem key={b.uid}
+                    label={<Text weight="semibold">{i + 1}. {nameOf(b.uid)}</Text>}
+                    description={<Text type="supporting" color="secondary" hasTabularNumbers>{b.n}번 받음</Text>}
+                    endContent={<Text type="large" weight="bold" color="accent" hasTabularNumbers>+{won(b.wage)}</Text>}/>
+                ))}
+              </List>
+              <Ledger rows={null} total={<LedgerRow label="모두 합쳐" value={sb.reduce((a, b) => a + b.wage, 0)} text={`+${won(sb.reduce((a, b) => a + b.wage, 0))}`} strong/>}/>
+              {at && <Text type="supporting" color="secondary">{`${at.getMonth() + 1}월 ${at.getDate()}일 ${pad(at.getHours())}:${pad(at.getMinutes())} 기준이에요. 사장님이 부스트나 급여관리 화면을 열면 새로 계산돼요.`}</Text>}
+            </>}
+          </LedgerCard>
+        )
+      })()}
+
+      {tab === 'month' && !isStore && board.length > 0 && (
         <LedgerCard title={`${mLabel(month)} 부스트 받은 사람`}>
           <List hasDividers edge="flush">
             {board.map((b, i) => (
@@ -290,7 +320,7 @@ export default function Boost() {
                 endContent={<Text weight="bold" hasTabularNumbers>{b.n}번</Text>}/>
             ))}
           </List>
-          <Text type="supporting" color="secondary">누가 몇 번 받았는지만 보여요. 받은 금액은 본인과 사장님만 봐요.</Text>
+          <Text type="supporting" color="secondary">누가 몇 번 받았는지 보여요. 각자 받은 금액은 매장 포스의 부스트 화면에서 볼 수 있어요.</Text>
         </LedgerCard>
       )}
 
@@ -309,7 +339,7 @@ export default function Boost() {
                   {isOwner
                     ? (x.people.length ? <Text type="supporting" hasTabularNumbers>{x.people.map(p => `${nameOf(p.uid)} ${rewardText(p)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>)
                     : <VStack gap={0}>
-                        {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
+                        {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half && !isStore ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
                         {(() => { const p = x.people.find(q => q.uid === user.uid); return p ? <Text type="supporting" weight="semibold" color="accent">나: {rewardText(p)}{p.half ? ` (${cfg.penaltyPct}%)` : ''}</Text> : null })()}
                       </VStack>}
                 </VStack>

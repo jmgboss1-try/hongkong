@@ -8,7 +8,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { Table } from '@astryxdesign/core/Table'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses, wageForMonth } from '../lib/boost'
+import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet } from '../lib/boost'
 import { perfectStreaks } from '../lib/avatarRules'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
@@ -25,7 +25,13 @@ export default function BoostSummary({ month, staff, onPaid }) {
         await syncBoostMonth(month).catch(() => {})
         const [c, m, a, streaks] = await Promise.all([getDoc(doc(db, 'boost', 'config')), getDoc(doc(db, 'boost', month)), getDoc(doc(db, 'attendance', month)),
           perfectStreaks(staff || [], new Date(+month.slice(0,4), +month.slice(5,7) - 1, 1)).catch(() => ({}))])
-        if (!off) setData({ cfg: { ...DEFAULT_BOOST, ...(c.data() || {}) }, m: m.data() || {}, att: a.data() || {}, streaks })
+        const d = { cfg: { ...DEFAULT_BOOST, ...(c.data() || {}) }, m: m.data() || {}, att: a.data() || {}, streaks }
+        // 매장 화면(포스)용 '누가 얼마 받았나' 요약도 최신으로
+        if ((staff || []).length && (d.cfg.rules || []).length) {
+          const ppl = staff.map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate, baseWage: wageForMonth(s, month) }))
+          saveBoostBoardQuiet(month, computeBoost({ ym: month, cfg: d.cfg, days: d.m.days || {}, att: d.att, staff: ppl, streaks }).byUid, d.m.board)
+        }
+        if (!off) setData(d)
       } catch (e) { console.warn('부스트를 못 불러왔어요', e); if (!off) setData(null) }
     })()
     return () => { off = true }

@@ -68,6 +68,16 @@ export async function syncBoostMonth(ym, revenueDoc) {
   await setDoc(doc(db, 'boost', ym), { days }, { merge: true })
   return days
 }
+// 매장 화면(포스)용 '누가 얼마 받았나' 요약: 매장계정은 시급을 못 읽어서 직접 계산 못 함 → 사장님 화면이 계산해서 boost/{ym}.board 에 저장
+//  board = {uid: {wage, n}}, boardAt = 계산한 시각. 바뀐 게 있을 때만 씀
+export async function saveBoostBoard(ym, byUid, prev) {
+  const board = {}
+  for (const [uid, u] of Object.entries(byUid || {})) if (u.items?.length) board[uid] = { wage: Math.round(u.wage || 0), n: u.items.length }
+  if (JSON.stringify(sortKeys(board)) === JSON.stringify(sortKeys(prev || {}))) return false
+  await setDoc(doc(db, 'boost', ym), { board, boardAt: new Date().toISOString() }, { merge: true })
+  return true
+}
+export const saveBoostBoardQuiet = (ym, byUid, prev) => saveBoostBoard(ym, byUid, prev).catch(e => console.warn('부스트 요약(매장용)을 못 썼어요', e))
 const sortKeys = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]]))
 export const syncBoostQuiet = (ym, revenueDoc) => syncBoostMonth(ym, revenueDoc).catch(e => console.warn('부스트 요약을 못 만들었어요', ym, e))
 
