@@ -25,6 +25,7 @@ import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boos
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
+import BoostGuide from '../components/BoostGuide'
 import { DateInput } from '@astryxdesign/core/DateInput'
 
 const pad = n => String(n).padStart(2, '0')
@@ -49,7 +50,7 @@ export default function Boost() {
   const [mdoc, setMdoc] = useState({})          // boost/{ym}: days, paid
   const [att, setAtt] = useState({})
   const [staff, setStaff] = useState([])
-  const [tab, setTab] = useState('today')
+  const [tabPick, setTab] = useState('')        // 고른 탭. 비어 있으면 설정의 '처음 보이는 탭' (기본 가이드)
   const [edit, setEdit] = useState(null)        // 설정 편집 사본
   const [busy, setBusy] = useState(false)
   const [priv, setPriv] = useState({})         // uid → 개인 정보 (시급). 사장님은 전원, 직원은 본인만
@@ -112,6 +113,7 @@ export default function Boost() {
           <Text color="secondary" justify="center">지각·조퇴 없이 제시간에 일할수록 더 많이 받아요. 조건은 시작하는 날 여기에 나와요.</Text>
         </VStack>
       </Card>
+      <BoostGuide cfg={cfg} rules={(cfg.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)}/>
     </VStack>
     </AstryxPage>
   )
@@ -122,8 +124,6 @@ export default function Boost() {
   const ex = extraOf(cfg)
   const refDate = isCurMonth(month) ? new Date() : new Date(+month.slice(0,4), +month.slice(5,7), 0)
   const extraOfUid = uid => { const u = staff.find(x => x.uid === uid); return { streak: streaks[uid] || 0, tenureM: tenureAt(u?.joinDate, refDate), ...bonusParts(cfg, streaks[uid] || 0, tenureAt(u?.joinDate, refDate)) } }
-  const tierText = (ex.tenure || []).filter(t => +t.months > 0).sort((a, b) => a.months - b.months).map(t => `${+t.months % 12 === 0 ? `${+t.months / 12}년` : `${t.months}개월`} +${t.pct}%`).join(' · ')
-  const streakText = Array.from({ length: +ex.streakMax || 0 }, (_, i) => `${i + 1}달${i + 1 === +ex.streakMax ? ' 이상' : ''} +${(i + 1) * (+ex.streakPct || 0)}%`).join(' · ')
   const myEx = !isOwner && !isStore ? extraOfUid(user.uid) : null
   const myWage = withWage.find(u => u.uid === user.uid)?.baseWage || 0
   const rules = (cfg.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
@@ -148,7 +148,7 @@ export default function Boost() {
     setBusy(false)
   }
   // ── 설정 (사장님) ──
-  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), exclude: cfg.exclude || [], rules: cfg.rules || [] })))
+  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), exclude: cfg.exclude || [], firstTab: cfg.firstTab || 'guide', rules: cfg.rules || [] })))
   const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
   async function saveSettings() {
     const clean = {
@@ -158,6 +158,7 @@ export default function Boost() {
       extra: { streakPct: +edit.extra.streakPct || 0, streakMax: +edit.extra.streakMax || 0, tenure: (edit.extra.tenure || []).filter(t => +t.months > 0 && +t.pct > 0).map(t => ({ months: +t.months, pct: +t.pct })), noPerfect: { months: +(edit.extra.noPerfect?.months) || 0, pct: +(edit.extra.noPerfect?.pct) || 0 } },
       notice: (edit.notice || '').trim(),
       exclude: (edit.exclude || []).filter(Boolean),
+      firstTab: edit.firstTab || 'guide',
       rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
     }
     setBusy(true)
@@ -173,7 +174,10 @@ export default function Boost() {
     return { uid, n: u.items.length, half: u.items.filter(it => it.half).length, byRule }
   }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
   const rewardText = x => `+${won(x.wage)}`
-  const tabs = isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['calc', '계산기'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트'], ['calc', '계산기']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트'], ['calc', '계산기']]
+  const tabs = [['guide', '가이드'], ...(isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['calc', '계산기'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트'], ['calc', '계산기']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트'], ['calc', '계산기']])]
+  // 처음 보이는 탭: 사장님이 설정에서 고름 (기본 가이드). 그 역할에 없는 탭이면 가이드
+  const first = tabs.some(t => t[0] === cfg.firstTab) ? cfg.firstTab : 'guide'
+  const tab = tabs.some(t => t[0] === tabPick) ? tabPick : first
 
   return (
     <AstryxPage>
@@ -199,19 +203,7 @@ export default function Boost() {
             ))}
           </Grid>
         )}
-        <Card variant="muted">
-          <VStack gap={1}>
-            <Text weight="bold">오래·성실하게 일하면 더 받아요</Text>
-            <Text type="supporting" hasTabularNumbers>연속 개근: {streakText}</Text>
-            <Text type="supporting" hasTabularNumbers>근속: {tierText}</Text>
-            <Text type="supporting" weight="semibold">지난달 개근이 먼저예요: 지난달 개근을 못 했으면 근속 추가는 {extraOf(cfg).noPerfect?.months ?? 6}개월 이상 +{extraOf(cfg).noPerfect?.pct ?? 5}%만 붙어요.</Text>
-            <Text type="supporting" color="secondary">둘을 더한 %가 내 시급에 붙어요. 부스트를 받은 타임에 일한 시간에만 붙고(하루 전체 조건을 받은 날은 그날 일한 시간 전부), 평소 시간은 원래 시급 그대로예요. 예: 시급 12,000원, 연속 개근 3달 + 근속 1년이면 +{bonusParts(cfg, +ex.streakMax || 0, 12).total}% → 그 타임엔 시급 +{(12000 * bonusParts(cfg, +ex.streakMax || 0, 12).total / 100).toLocaleString('ko-KR')}원이 조건 금액에 더해져요. 개근이 한 번 끊기면 연속은 처음부터예요.</Text>
-          </VStack>
-        </Card>
-        <Text type="supporting" color="secondary">
-          오전 타임 = 얼리 + 오전 + 미들 매출 ({cfg.split} 전에 일한 시간), 오후 타임 = 나머지 ({cfg.split}부터). 시급 추가는 그 타임에 일한 시간만큼 받아요. 오전·오후 조건이 둘 다 달성돼도 한 사람은 더 많이 받는 타임 하나만 받고(나머지 시간은 원래 시급), 하루 전체 조건을 달성하면 그건 따로 더 받아요.
-          {+cfg.penaltyPct < 100 ? ` 그날 지각하거나 조퇴하면 ${cfg.penaltyPct}%만 받아요.` : ''}
-        </Text>
+        <Text type="supporting" color="secondary">타임 나누기, 개근·근속 추가 %, 지각·조퇴 규칙은 '가이드' 탭에 있어요.</Text>
       </LedgerCard>
 
       {myEx && (cfg.exclude || []).includes(user.uid) && (
@@ -237,6 +229,8 @@ export default function Boost() {
       <TabList value={tab} onChange={v => v && setTab(v)}>
         {tabs.map(([v, l]) => <Tab key={v} value={v} label={l}/>)}
       </TabList>
+
+      {tab === 'guide' && <BoostGuide cfg={cfg} rules={rules}/>}
 
       {tab === 'today' && (
         <LedgerCard title={isCur ? `오늘 (${dayLabel(month, today)})` : '지난 달이에요'}>
@@ -406,6 +400,8 @@ export default function Boost() {
                   <Text type="supporting" color="secondary">지난달 개근이면 연속 개근과 근속 중 가장 높은 단계를 더해서 붙여요. 개근을 못 했으면 위 근속 한 줄만 붙어요. 근속 12개월 = 1년.</Text>
                 </VStack>
               </Card>
+              <HStack><Selector label="부스트 탭을 열면 처음 보이는 화면" width={260} value={edit.firstTab || 'guide'} onChange={v => v && setEdit(e => ({ ...e, firstTab: v }))}
+                options={[{ value: 'guide', label: '가이드' }, { value: 'today', label: '오늘' }, { value: 'month', label: '모두의 부스트' }, { value: 'calc', label: '계산기' }]}/></HStack>
               <HStack><DateInput label="공개일 (이 날부터 직원에게 보이고 부스트를 셈)" value={edit.startDate || ''} onChange={v => setEdit(e => ({ ...e, startDate: v || '' }))}/></HStack>
               <TextInput label="맨 위 안내 문구" isOptional placeholder={DEFAULT_NOTICE} value={edit.notice || ''} onChange={v => setEdit(e => ({ ...e, notice: v }))}/>
               <Text type="supporting" color="secondary">나누는 시각은 미들 매출을 적는 때쯤으로 맞추세요. 그 전에 일한 시간은 오전 타임, 그 뒤는 오후 타임으로 계산해요.</Text>
