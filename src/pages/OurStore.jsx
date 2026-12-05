@@ -361,7 +361,7 @@ export default function OurStore() {
     <AstryxPage>
     <VStack gap={4}>
       <Legacy><style>{AVATAR_CSS}</style></Legacy>
-      <PageHeader title="우리 매장" sub={`${now.getMonth()+1}월 ${now.getDate()}일 ${hm(now)} · 지금 ${onDuty.length}명 근무 중`}/>
+      <PageHeader title="매장" sub={`${now.getMonth()+1}월 ${now.getDate()}일 ${hm(now)} · 지금 ${onDuty.length}명 근무 중`}/>
 
       {/* 매장 그림 (픽셀 그림이라 예전 모양 그대로) */}
       <Legacy>

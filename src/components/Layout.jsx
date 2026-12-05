@@ -20,14 +20,19 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Card } from '@astryxdesign/core/Card'
 import { Avatar } from '@astryxdesign/core/Avatar'
 import { AstryxPage, Legacy } from '../astryx/AstryxPage'
+import { TabList, Tab } from '@astryxdesign/core/TabList'
 import AGradeBadge from '../astryx/GradeBadge'
 
-// 저장된 순서대로 메뉴 정렬 — 저장 후 새로 생긴 메뉴는 기본 순서대로 뒤에 붙음
-function applyOrder(menus, order) {
-  if(!Array.isArray(order) || order.length===0) return menus
-  const rank = p => { const i = order.indexOf(p); return i<0 ? order.length : i }
-  return menus.map((m,i)=>({m,i})).sort((a,b)=>rank(a.m.path)-rank(b.m.path) || a.i-b.i).map(x=>x.m)
+// 큰 메뉴(묶음)를 저장된 순서대로 정렬. 저장값에는 묶음 키('g:…')나 예전 방식의 경로가 섞여 있을 수 있음:
+//  경로면 그 경로가 든 묶음의 자리로 침. 저장 뒤 새로 생긴 묶음은 기본 순서대로 뒤에
+function applyOrder(groups, order) {
+  if(!Array.isArray(order) || order.length===0) return groups
+  const rank = g => { let r = order.length; order.forEach((x,i)=>{ if ((x === g.key || g.items.some(it=>it.path===x)) && i < r) r = i }); return r }
+  return groups.map((g,i)=>({g,i})).sort((a,b)=>rank(a.g)-rank(b.g) || a.i-b.i).map(x=>x.g)
 }
+// 묶음마다 마지막으로 본 하위 탭 (이 기기에 기억): 큰 메뉴를 누르면 거기로
+const lastSub = key => { try { return localStorage.getItem(`nav.sub.${key}`) } catch { return null } }
+const rememberSub = (key, path) => { try { localStorage.setItem(`nav.sub.${key}`, path) } catch { /* 못 해도 됨 */ } }
 
 export default function Layout({ children }) {
   const navigate = useNavigate()
@@ -53,64 +58,45 @@ export default function Layout({ children }) {
     navigate('/login')
   }
 
-  const ownerMenus = [
-    { path:'/',              icon:'', label:'대시보드' },
-    { path:'/revenue',      icon:'', label:'매출' },
-    { path:'/sales-analysis', icon:'', label:'매출분석' },
-    { path:'/expenses',     icon:'', label:'지출' },
-    { path:'/staff',        icon:'', label:'스케쥴' },
-    { path:'/our-store',    icon:'', label:'우리 매장' },
-    { path:'/avatar-manage', icon:'', label:'아바타' },
-    { path:'/points',       icon:'', label:'포인트' },
-    { path:'/boost',        icon:'', label:'부스트' },
-    { path:'/menu-manage',  icon:'', label:'메뉴·주문' },
-    { path:'/work-manage',  icon:'',  label:'근무관리' },
-    { path:'/members',      icon:'', label:'인원관리' },
-    { path:'/substitute',   icon:'', label:'대타 구함' },
-    { path:'/loss-claims',  icon:'', label:'손실보상' },
-    { path:'/checklist',    icon:'', label:'체크리스트' },
-    { path:'/prepaid',      icon:'', label:'선결제' },
-    { path:'/cash',         icon:'', label:'현금시재' },
-    { path:'/payroll',      icon:'', label:'인건비' },
-    { path:'/investment',   icon:'', label:'투자관리' },
-    { path:'/consumption',  icon:'', label:'야채 가격' },
-    { path:'/notice',       icon:'', label:'공지·메모' },
+  // 큰 메뉴(묶음) → 하위 탭. 하위 탭이 하나면 하위 탭 줄 없이 바로 그 화면
+  // icon: 큰 메뉴 아이콘으로 쓸 화면 경로 (NavIcon·묶음 색이 경로 기준)
+  const G = (key, label, icon, items) => ({ key:`g:${key}`, label, icon, items: items.map(([path, label]) => ({ path, label })) })
+  const ownerGroups = [
+    G('home', '대시보드', '/', [['/', '대시보드']]),
+    G('sales', '매출', '/revenue', [['/revenue','매출'], ['/sales-analysis','매출분석'], ['/prepaid','선결제'], ['/cash','현금시재']]),
+    G('spend', '지출', '/expenses', [['/expenses','지출'], ['/consumption','야채 가격']]),
+    G('staff', '직원', '/staff', [['/staff','스케쥴'], ['/work-manage','근무관리'], ['/substitute','대타 구함'], ['/members','인원관리']]),
+    G('pay', '급여', '/payroll', [['/payroll','인건비'], ['/boost','부스트'], ['/points','포인트']]),
+    G('ops', '매장 운영', '/checklist', [['/checklist','체크리스트'], ['/menu-manage','메뉴·주문'], ['/notice','공지·메모'], ['/loss-claims','손실보상'], ['/our-store','매장'], ['/avatar-manage','아바타']]),
+    G('invest', '투자관리', '/investment', [['/investment','투자관리']]),
   ]
-
-  const staffMenus = [
-    { path:'/staff',          icon:'', label:'스케쥴' },
-    { path:'/my-schedule',   icon:'', label:'내 기록' },
-    { path:'/my-payroll',    icon:'', label:'내 급여' },
-    { path:'/points',        icon:'', label:'포인트' },
-    { path:'/boost',         icon:'', label:'부스트' },
-    { path:'/team',          icon:'', label:'팀원' },
-    { path:'/cash',          icon:'', label:'현금시재' },
-    { path:'/notice',        icon:'', label:'공지·메모' },
-    ...(isLegend ? [{ path:'/expenses-input', icon:'', label:'지출입력' }] : []),
+  const staffGroups = [
+    G('sched', '스케쥴', '/staff', [['/staff','스케쥴'], ['/substitute','대타 구함'], ['/team','팀원']]),
+    G('me', '내 기록', '/my-schedule', [['/my-schedule','내 기록'], ['/my-payroll','내 급여']]),
+    G('honey', '꿀통', '/boost', [['/boost','부스트'], ['/points','포인트']]),
+    G('shop', '매장현황', '/notice', [['/notice','공지·메모'], ['/cash','현금시재'], ...(isLegend ? [['/expenses-input','지출입력']] : [])]),
   ]
-
-  const storeMenus = [
-  { path:'/revenue-input', icon:'', label:'매출입력' },
-  { path:'/menu-manage',   icon:'', label:'메뉴·주문' },
-  { path:'/sales-analysis', icon:'', label:'매출분석' },
-  { path:'/checklist',     icon:'', label:'체크리스트' },
-  { path:'/boost',         icon:'', label:'부스트' },
-  { path:'/our-store',     icon:'', label:'우리 매장' },
-  { path:'/prepaid',       icon:'', label:'선결제' },
-  { path:'/substitute',    icon:'', label:'대타 구함' },
-  { path:'/loss-claims',   icon:'', label:'손실보상' },
-  { path:'/cash',          icon:'', label:'현금시재' },
-  { path:'/notice',        icon:'', label:'공지·메모' },
-]
-
+  const storeGroups = [
+    G('sales', '매출', '/revenue-input', [['/revenue-input','매출입력'], ['/cash','현금시재'], ['/prepaid','선결제'], ['/sales-analysis','매출분석']]),
+    G('order', '주문', '/menu-manage', [['/menu-manage','메뉴·주문']]),
+    G('ops', '매장 운영', '/checklist', [['/checklist','체크리스트'], ['/notice','공지·메모'], ['/loss-claims','손실보상']]),
+    G('now', '현황', '/our-store', [['/our-store','매장'], ['/boost','부스트'], ['/substitute','대타 구함']]),
+  ]
   // 투자자 전용: 매출(조회) + 투자관리(조회)만
-  const investorMenus = [
-    { path:'/revenue',    icon:'', label:'매출' },
-    { path:'/investment', icon:'', label:'투자관리' },
+  const investorGroups = [
+    G('sales', '매출', '/revenue', [['/revenue','매출']]),
+    G('invest', '투자관리', '/investment', [['/investment','투자관리']]),
   ]
 
-  const baseMenus = isOwner ? ownerMenus : isStore ? storeMenus : isInvestor ? investorMenus : staffMenus
-  const menus = applyOrder(baseMenus, editOrder || savedOrder || userData?.menuOrder)
+  const baseGroups = isOwner ? ownerGroups : isStore ? storeGroups : isInvestor ? investorGroups : staffGroups
+  // 큰 메뉴 목록. path = 누르면 갈 곳 (그 묶음에서 마지막으로 본 하위 탭, 없으면 첫 하위 탭)
+  const menus = applyOrder(baseGroups, editOrder || savedOrder || userData?.menuOrder).map(g => {
+    const last = lastSub(g.key)
+    return { ...g, path: g.items.some(it => it.path === last) ? last : g.items[0].path }
+  })
+  const curGroup = menus.find(g => g.items.some(it => it.path === location.pathname))
+  const isOn = m => m.key === curGroup?.key
+  useEffect(() => { if (curGroup) rememberSub(curGroup.key, location.pathname) }, [curGroup?.key, location.pathname]) // eslint-disable-line react-hooks/exhaustive-deps
   const narrowNav = !wideNav && !editOrder
   // 모바일 하단 탭: 모든 메뉴를 옆으로 밀어서 볼 수 있게 (지금 화면 탭은 가운데로)
   const bottomMenus = menus
@@ -130,14 +116,14 @@ export default function Layout({ children }) {
   }, [])
 
   function moveMenu(idx, dir) {
-    const paths = menus.map(m=>m.path)
+    const paths = menus.map(m=>m.key)
     const to = idx + dir
     if(to < 0 || to >= paths.length) return
     ;[paths[idx], paths[to]] = [paths[to], paths[idx]]
     setEditOrder(paths)
   }
   async function saveOrder() {
-    const order = menus.map(m=>m.path)
+    const order = menus.map(m=>m.key)
     try {
       await setDoc(doc(db,'users',user.uid), { menuOrder: order }, { merge:true })
       setSavedOrder(order)
@@ -159,8 +145,8 @@ export default function Layout({ children }) {
     <VStack gap={2} padding={2}>
       <Text type="supporting" color="secondary">▲▼로 순서를 바꾼 뒤 저장하세요</Text>
       {menus.map((m,i)=>(
-        <HStack key={m.path} gap={1} vAlign="center" hAlign="between">
-          <HStack gap={2} vAlign="center">{iconOf(m.path)}<Text>{m.label}</Text></HStack>
+        <HStack key={m.key} gap={1} vAlign="center" hAlign="between">
+          <HStack gap={2} vAlign="center">{iconOf(m.icon)}<Text>{m.label}</Text></HStack>
           <HStack gap={0}>
             <Button size="sm" variant="ghost" label="▲" aria-label={`${m.label} 위로`} isDisabled={i===0} onClick={()=>moveMenu(i,-1)}/>
             <Button size="sm" variant="ghost" label="▼" aria-label={`${m.label} 아래로`} isDisabled={i===menus.length-1} onClick={()=>moveMenu(i,1)}/>
@@ -169,21 +155,21 @@ export default function Layout({ children }) {
       ))}
       <HStack gap={1} wrap="wrap">
         <Button size="sm" variant="primary" label="저장" onClick={saveOrder}/>
-        <Button size="sm" label="기본순서" onClick={()=>setEditOrder(baseMenus.map(m=>m.path))}/>
+        <Button size="sm" label="기본순서" onClick={()=>setEditOrder(baseGroups.map(m=>m.key))}/>
         <Button size="sm" variant="ghost" label="취소" onClick={()=>setEditOrder(null)}/>
       </HStack>
     </VStack>
   )
   const menuItems = onPick => (
     <SideNavSection title="메뉴" isHeaderHidden>
-      {menus.map(m => <SideNavItem key={m.path} label={m.label} icon={iconOf(m.path)} isSelected={location.pathname===m.path} onClick={()=>onPick(m.path)}/>)}
+      {menus.map(m => <SideNavItem key={m.key} label={m.label} icon={iconOf(m.icon)} isSelected={isOn(m)} onClick={()=>onPick(m.path)}/>)}
     </SideNavSection>
   )
   const extraItems = onDone => (
     <SideNavSection title="설정" isHeaderHidden>
       {(isOwner || isStore) && <SideNavItem label="폰에서 파일 받기" icon={<NavIcon name="_file"/>} onClick={()=>{ onDone?.(); setFileOpen(true) }}/>}
       <SideNavItem label={mode === 'dark' ? '밝은 화면으로' : '어두운 화면으로'} icon={<NavIcon name="_mode"/>} onClick={()=>setMode(mode === 'dark' ? 'light' : 'dark')}/>
-      <SideNavItem label="탭 순서 바꾸기" icon={<NavIcon name="_order"/>} onClick={()=>{ if (!wideNav) toggleWide(); setEditOrder(menus.map(m=>m.path)) }}/>
+      <SideNavItem label="탭 순서 바꾸기" icon={<NavIcon name="_order"/>} onClick={()=>{ if (!wideNav) toggleWide(); setEditOrder(menus.map(m=>m.key)) }}/>
       <SideNavItem label="로그아웃" icon={<NavIcon name="_logout"/>} onClick={handleLogout}/>
     </SideNavSection>
   )
@@ -244,6 +230,15 @@ export default function Layout({ children }) {
       {/* ── MAIN ── */}
       <div className="main-content" style={{marginLeft:navW, flex:1, minWidth:0, padding:'28px 30px', minHeight:'100vh', textAlign:'left'}}>
         {/* 탭을 옮길 때마다 새로 붙어서 화면이 떠오르며 나타남 (appView.css .hk-page) */}
+        {curGroup && curGroup.items.length > 1 && (
+          <div className="hk-subtabs" style={{overflowX:'auto', scrollbarWidth:'none', marginBottom:16}}>
+            <AstryxPage>
+              <TabList value={location.pathname} onChange={v => v && v !== location.pathname && navigate(v)}>
+                {curGroup.items.map(it => <Tab key={it.path} value={it.path} label={it.label}/>)}
+              </TabList>
+            </AstryxPage>
+          </div>
+        )}
         <div key={location.pathname} className="hk-page">{children}</div>
       </div>
 
@@ -253,14 +248,14 @@ export default function Layout({ children }) {
           <div style={{background:'var(--color-background-card)', borderTop:'1px solid var(--color-border)', padding:'0 0 8px'}}>
             <div ref={tabbarRef} className="tabbar-scroll" style={{display:'flex', overflowX:'auto', overscrollBehaviorX:'contain', WebkitOverflowScrolling:'touch', scrollbarWidth:'none'}}>
               {bottomMenus.map(m => {
-                const on = location.pathname===m.path
+                const on = isOn(m)
                 return (
-                  <button type="button" key={m.path} onClick={()=>navigate(m.path)} data-active={on ? '1' : '0'} aria-current={on ? 'page' : undefined}
-                    style={{flex:'0 0 auto', width: bottomMenus.length <= 5 ? `${100 / bottomMenus.length}%` : '18%', padding:'8px 4px 6px',
+                  <button type="button" key={m.key} onClick={()=>navigate(m.path)} data-active={on ? '1' : '0'} aria-current={on ? 'page' : undefined}
+                    style={{flex:'0 0 auto', width: bottomMenus.length <= 7 ? `${100 / bottomMenus.length}%` : '18%', padding:'8px 4px 6px',
                       background:'transparent', border:'none', cursor:'pointer', whiteSpace:'nowrap',
                       borderTop:`2px solid ${on ? 'var(--color-accent)' : 'transparent'}`}}>
                     <VStack gap={0.5} hAlign="center">
-                      <span style={{display:'inline-flex', color:groupColor(m.path), opacity: on ? 1 : 0.8}}><NavIcon name={m.path} size={20}/></span>
+                      <span style={{display:'inline-flex', color:groupColor(m.icon), opacity: on ? 1 : 0.8}}><NavIcon name={m.icon} size={20}/></span>
                       <Text type="supporting" weight={on ? 'bold' : 'normal'} color={on ? 'primary' : 'secondary'}>{m.label}</Text>
                     </VStack>
                   </button>
@@ -275,7 +270,7 @@ export default function Layout({ children }) {
       <style>{`
         /* 페이지가 자기 바탕색을 쓸 때 (매출입력 디자인 시안) — main-content 여백까지 채움 */
         .page-surface { margin: -28px -30px; padding: 28px 30px; min-height: 100vh; box-sizing: border-box; }
-        .tabbar-scroll::-webkit-scrollbar { display: none; }
+        .tabbar-scroll::-webkit-scrollbar, .hk-subtabs::-webkit-scrollbar { display: none; }
         @media (max-width: 768px) {
           .page-surface { margin: -70px -14px -80px; padding: 70px 14px 80px; }
         }

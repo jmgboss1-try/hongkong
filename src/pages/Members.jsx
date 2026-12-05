@@ -551,7 +551,7 @@ export default function Members() {
             </VStack>
 
             <VStack gap={2}>
-              <Text type="label">포지션 (우리 매장 화면에서 캐릭터가 일하는 자리 · 여러 개 고르면 그 사이를 오가요)</Text>
+              <Text type="label">포지션 (매장 화면에서 캐릭터가 일하는 자리 · 여러 개 고르면 그 사이를 오가요)</Text>
               <HStack gap={1} wrap="wrap">
                 {POSITIONS.map(p => {
                   const cur = form.positions?.length ? form.positions : [form.position || 'hall']

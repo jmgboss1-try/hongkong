@@ -64,7 +64,7 @@ export default function AvatarManage() {
   })
   async function save() {
     setBusy(true); setMsg('')
-    try { await setDoc(doc(db,'rewards','avatar'), { tiers: rules.tiers, showLocked: rules.showLocked !== false, lines: linesOf(rules).filter(l => l.text?.trim()), lineEvery: lineEveryOf(rules), updatedAt: new Date().toISOString() }); setSaved(JSON.stringify(rules)); setMsg('저장했어요. 직원 꾸미기 화면과 우리 매장에 바로 적용돼요') }
+    try { await setDoc(doc(db,'rewards','avatar'), { tiers: rules.tiers, showLocked: rules.showLocked !== false, lines: linesOf(rules).filter(l => l.text?.trim()), lineEvery: lineEveryOf(rules), updatedAt: new Date().toISOString() }); setSaved(JSON.stringify(rules)); setMsg('저장했어요. 직원 꾸미기 화면과 매장 화면에 바로 적용돼요') }
     catch(e) { console.error(e); setMsg(e.code === 'permission-denied' ? '저장할 권한이 없어요 (Firestore 규칙에서 rewards 쓰기 확인)' : '저장하지 못했어요. 다시 시도해 주세요') }
     setBusy(false)
   }
@@ -208,7 +208,7 @@ export default function AvatarManage() {
 
       {/* 대사 */}
       <LedgerCard title="대사">
-        <Text type="supporting" color="secondary">우리 매장에서 캐릭터가 말풍선으로 해요. '/'를 넣으면 두 줄. 기준이 '기본'이 아니면 그 조건이 되는 직원만 해요. 저장은 위의 '저장'</Text>
+        <Text type="supporting" color="secondary">매장 화면에서 캐릭터가 말풍선으로 해요. '/'를 넣으면 두 줄. 기준이 '기본'이 아니면 그 조건이 되는 직원만 해요. 저장은 위의 '저장'</Text>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text>일하면서 한마디 간격</Text>
           <Selector label="한마디 간격" isLabelHidden size="sm" value={String(lineEveryOf(rules))} onChange={v=>v != null && setRules(r => ({ ...r, lineEvery: +v }))}
