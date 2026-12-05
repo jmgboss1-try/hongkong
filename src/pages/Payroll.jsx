@@ -896,6 +896,15 @@ if(!isActive && !isRetired) return
                             <Text type="supporting" color="secondary" hasTabularNumbers>기본 {(display.basePay||0).toLocaleString()} + 주휴 {(display.weeklyHoliday||0).toLocaleString()}</Text>
                           </>}
                       <Text type="supporting" color="secondary" hasTabularNumbers>세전 {(display.totalPay||0).toLocaleString()}원{(display.deduction?.total||0)>0 ? ` · 공제 −${(display.deduction?.total||0).toLocaleString()}원` : ''}</Text>
+                      {(() => {   // 확정한 뒤 근무시간이 바뀜 (휴게 반영, 출퇴근 수정 등): 확정 금액은 그대로라 알려 줌
+                        if (!payroll[emp.uid]?.confirmedByOwner || display.isFixed) return null
+                        const now = getComputed(emp)
+                        if ((now.totalPay||0) === (display.totalPay||0)) return null
+                        return <>
+                          <Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>확정 뒤 근무시간이 바뀌었어요: 지금 계산 {now.totalHours}h {now.totalMins>0?now.totalMins+'m ':''}· 세전 {(now.totalPay||0).toLocaleString()}원</Text>
+                          {status!=='paid' && <Button size="sm" label="바뀐 시간으로 다시 확정" isDisabled={saving} onClick={()=>confirmOne(emp.uid)}/>}
+                        </>
+                      })()}
                       {boostOf(emp.uid)>0 && <Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>부스트 시급 +{boostOf(emp.uid).toLocaleString()}원</Text>}
                       {bonusTotal-boostOf(emp.uid)>0 && <Text type="supporting" color="secondary" hasTabularNumbers>상여 +{(bonusTotal-boostOf(emp.uid)).toLocaleString()}원</Text>}
                       {bonusTotal>0 && <Text type="supporting" color="secondary" hasTabularNumbers>(상여·부스트 포함 세금 −{(deductionWithBonus?.total||0).toLocaleString()}원)</Text>}

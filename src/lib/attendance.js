@@ -41,15 +41,15 @@ export function breakFor(cfg, date) {
   const w = (cfg?.breaks || DEFAULT_BREAKS)[date.getDay()]
   return w?.start && w?.end ? { start:w.start, end:w.end } : null
 }
-// 이 근무에 자동으로 붙일 브레이크: 브레이크 시작 전에 출근하는 근무 (퇴근 예정이 있으면 브레이크를 통째로 포함할 때만).
-// 실제로 브레이크 시간 전체를 매장에 있었던 날만 빼줌 (calcRecord). 일부만 걸치는 근무는 사장님이 기록에서 넣음
+// 이 근무에 자동으로 붙일 브레이크: 그날 매장 브레이크가 있으면 누구에게나 붙임 (매장이 쉬는 시간이라 그 시간엔 일하지 않음).
+// 실제로 일한 시간 중 브레이크와 겹친 만큼만 빠지므로, 브레이크 전에 퇴근하거나 뒤에 출근한 사람은 빠지는 게 없음 (calcRecord)
+// (2026-12 이전: 예정 근무가 브레이크를 통째로 포함할 때만 붙이고, 브레이크 내내 있었던 날만 뺐음 → 토요일 휴게가 안 빠지는 기록이 생김)
+// 예외: 예정 출근이 브레이크 도중이면 (예: 16:00 출근해 재오픈 준비) 그 사람에겐 안 붙임
 export function breakForShift(cfg, date, shift) {
   const br = breakFor(cfg, date)
-  if (!br || !shift) return null
-  const S = toMin(shift.start), B0 = toMin(br.start), B1 = toMin(br.end)
-  if (!shift.end) return S <= B0 ? br : null
-  let E = toMin(shift.end); if (E <= S) E += 1440
-  return S <= B0 && E >= B1 ? br : null
+  const S = toMin(shift?.start)
+  if (br && S != null && S > toMin(br.start) && S < toMin(br.end)) return null
+  return br
 }
 export const recBreak = rec => !rec?.noBreak && rec?.breakStart && rec?.breakEnd ? { start:rec.breakStart, end:rec.breakEnd } : null
 const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0))
@@ -60,7 +60,7 @@ const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, 
 //    자동 인정보다 더 일찍 왔으면 남은 시간은 사장님이 정할 때까지 승인 대기
 //  - 퇴근은 찍은 시각까지 모두 인정 (2026-11 변경: 홀·주방 퇴근이 그날그날 달라서 퇴근 예정으로 자르지 않음).
 //    예전에 사장님이 '늦은 퇴근 인정 안 함'(lateOk:false)으로 정한 기록만 예정 퇴근에서 자름
-//  - 브레이크는 그 시간 전체를 매장에 있었을 때만 뺌
+//  - 브레이크는 일한 시간과 겹친 만큼 뺌
 //  - 예정이 없는 날은 전체가 unschedMins (승인해야 인정)
 //  - 브레이크 시간은 인정 시간에서 뺌 (breakMins)
 export function calcRecord(rec) {
@@ -72,9 +72,8 @@ export function calcRecord(rec) {
   const S = toMin(rec.schedStart)
   let E = toMin(rec.schedEnd)
   if (S != null && E != null && E <= S) E += 1440 // 자정 넘어 끝나는 근무 (예: 18:00~01:00)
-  let br = recBreak(rec)
-  // 브레이크 시간 내내 있었던 날만 브레이크를 뺌 (그 전에 퇴근했거나 그 뒤에 출근했으면 안 뺌)
-  if (br && !(inM <= toMin(br.start) && outM >= toMin(br.end))) br = null
+  // 브레이크와 겹친 시간만 뺌 (중간에 퇴근하거나 브레이크 중에 출근했으면 겹친 만큼만)
+  const br = recBreak(rec)
   const B0 = br ? toMin(br.start) : 0, B1 = br ? toMin(br.end) : 0
   const minus = (a, b) => br ? overlap(a, b, B0, B1) : 0 // 이 구간 중 브레이크와 겹친 분
   let base = 0, early = 0, earlyCounted = 0, earlyPending = false, late = 0, unsched = 0, brk = 0
@@ -247,7 +246,7 @@ export async function reapplyDay(date, { users, plan, cfg }) {
     const p = planFor(user, date, plan, uid)
     const upd = { schedStart: p?.start || null, schedEnd: p?.end || null }
     if (!rec.editedBreak) {
-      const br = p ? breakForShift(cfg, date, p) : null
+      const br = breakForShift(cfg, date, p)
       Object.assign(upd, br ? { breakStart:br.start, breakEnd:br.end } : { breakStart:null, breakEnd:null })
     }
     if (upd.schedStart === (rec.schedStart||null) && upd.schedEnd === (rec.schedEnd||null) && upd.breakStart === undefined) continue

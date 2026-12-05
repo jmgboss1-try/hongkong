@@ -67,7 +67,19 @@ export default function AttendancePanel({ curMonth, nameMap, onApplied }) {
       if (sync) {
         // 직원 폰에서 근무시간 반영이 안 됐거나(권한) 승인 상태가 바뀐 기록을 근무관리에 맞춤
         let changed = false
-        for (const [uid, days] of Object.entries(a)) for (const [dd, rec] of Object.entries(days||{})) {
+        const cfgNow = cSnap.exists() ? cSnap.data() : null
+        for (const [uid, days] of Object.entries(a)) for (const [dd, rec0] of Object.entries(days||{})) {
+          let rec = rec0
+          // 예전 규칙(예정 근무가 브레이크를 통째로 포함할 때만)으로 브레이크가 안 붙은 기록에 그날 매장 브레이크를 붙임.
+          // 사장님이 기록에서 고친 것(editedBreak)·못 쉼·다시 출근 기록은 그대로
+          if (rec?.in && !rec.breakStart && !rec.noBreak && !rec.editedBreak && !rec.splitBack && /^\d\d$/.test(dd)) {
+            const br = breakForShift(cfgNow, new Date(+curMonth.slice(0,4), +curMonth.slice(5,7)-1, +dd), { start:rec.schedStart })
+            if (br) {
+              rec = { ...rec, breakStart:br.start, breakEnd:br.end }
+              await setDoc(doc(db,'attendance',curMonth), { [uid]: { [dd]: { breakStart:br.start, breakEnd:br.end } } }, { merge:true })
+              changed = true
+            }
+          }
           const c = calcRecord(rec)
           if (c && c.total !== rec.appliedMins) { await applyRecord(curMonth, uid, dd, rec); changed = true }
         }
@@ -201,7 +213,7 @@ export default function AttendancePanel({ curMonth, nameMap, onApplied }) {
       for (const [uid, days] of Object.entries(a)) {
         const rec = days?.[dd]
         if (!rec?.in || rec.editedBreak) continue
-        const br = rec.schedStart ? breakForShift(c, d, { start:rec.schedStart, end:rec.schedEnd }) : null
+        const br = breakForShift(c, d, { start:rec.schedStart, end:rec.schedEnd })
         const upd = br ? { breakStart:br.start, breakEnd:br.end, noBreak:false } : { breakStart:null, breakEnd:null, noBreak:false }
         await setDoc(doc(db,'attendance',ym), { [uid]: { [dd]: upd } }, { merge:true })
         if (rec.out) await applyRecord(ym, uid, dd, { ...rec, ...upd })
