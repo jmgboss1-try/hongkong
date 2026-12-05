@@ -16,7 +16,7 @@ const yrs = m => +m % 12 === 0 ? `${+m / 12}년` : `${m}개월`
 function Rule({ n, title, children }) {
   return (
     <HStack gap={3} vAlign="start">
-      <Badge variant="info" label={String(n)}/>
+      <div style={{flexShrink:0}}><Badge variant="info" label={String(n)}/></div>
       <VStack gap={1}>
         <Text weight="bold">{title}</Text>
         {children}
@@ -41,6 +41,7 @@ export default function BoostGuide({ cfg, rules }) {
   const amRule = rules.find(r => r.slot === 'am'), pmRule = rules.find(r => r.slot === 'pm'), dayRule = rules.find(r => r.slot === 'day')
 
   const faq = [
+    ['못 나오는 날이 생기면요?', "최소 3일 전에 사장님께 말하고 '대타 구함'에 직접 올려 두면 결근이 아니에요. 당일이나 전날 갑자기 빠지면 결근이고, 그달 개근이 안 돼요."],
     ['출퇴근을 안 찍으면요?', '부스트는 출퇴근 기록으로 일한 시간을 계산해요. 출근을 안 찍은 날은 받을 수 없고, 퇴근을 안 찍은 날은 사장님이 퇴근 시각을 고쳐 넣은 뒤에 계산돼요.'],
     ['타임에 조금만 걸쳐서 일했어요.', `그 타임 안에 일한 시간만큼만 받아요. 예: 13:00~17:00 일했고 오전 타임만 달성했다면 13:00~${split} 시간만 부스트예요.`],
     ['쉬는 시간도 들어가요?', '휴게(브레이크) 시간은 빼고 계산해요.'],
@@ -114,14 +115,18 @@ export default function BoostGuide({ cfg, rules }) {
             <P>{`둘을 더한 %가 내 시급에 붙어요. 단, 지난달 개근이 먼저예요. 지난달 개근을 못 했으면 근속 ${yrs(ex.noPerfect?.months ?? 6)} 이상일 때 +${ex.noPerfect?.pct ?? 5}%만 붙어요.`}</P>
             <P>이 %도 부스트를 받은 타임에 일한 시간에만 붙어요 (하루 전체 조건을 받은 날은 그날 일한 시간 전부). 개근이 한 번 끊기면 연속은 처음부터예요.</P>
           </Rule>
-          <Rule n={5} title="지각·조퇴한 날">
+          <Rule n={5} title="못 나오는 날 (휴무·결근)">
+            <P>부득이하게 못 나오는 날은 최소 3일 전에 사장님께 말하고, '대타 구함'에 본인이 직접 올려 두세요. 이렇게 미리 말한 휴무는 결근이 아니라서 개근에 영향이 없어요.</P>
+            <P>당일이나 전날 갑자기 못 나오면 결근으로 처리돼요. 결근이 있는 달은 개근이 안 되고 연속 개근도 처음부터 다시 세요. 그래서 다음 달 부스트 %도 줄어요 (4번).</P>
+          </Rule>
+          <Rule n={6} title="지각·조퇴한 날">
             <P>{pen >= 100 ? '지각·조퇴해도 그대로 받아요.' : `그날 지각(예정 시각보다 늦게 출근)하거나 조퇴하면 그날 부스트는 ${pen}%만 받아요.`}</P>
           </Rule>
-          <Rule n={6} title="받는 돈 계산">
+          <Rule n={7} title="받는 돈 계산">
             <P>(조건 금액 + 내 시급 × 추가 %) × 그 타임에 일한 시간</P>
             {r0 && <P>{`예: 시급 12,000원, 연속 개근 ${streakMax}달 + 근속 1년(+${exPct}%)인 사람이 ${SLOT_LABEL[r0.slot]}에 3시간 → (${(+r0.amount).toLocaleString('ko-KR')} + ${(12000 * exPct / 100).toLocaleString('ko-KR')}) × 3 = ${won(exHour * 3)} 더${pen < 100 ? `. 그날 지각했으면 ${won(exHour * 3 * pen / 100)}` : ''}`}</P>}
           </Rule>
-          <Rule n={7} title="언제 받아요?">
+          <Rule n={8} title="언제 받아요?">
             <P>퇴근을 찍으면 그날 부스트가 정해지고, 사장님이 확인한 뒤 그 달 급여에 상여로 들어가요. 임금명세서에도 상여로 나와요.</P>
           </Rule>
         </VStack>
