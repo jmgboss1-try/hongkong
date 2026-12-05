@@ -3,7 +3,7 @@ import { auth, db } from '../firebase'
 import { signOut } from 'firebase/auth'
 import { doc, setDoc } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, startTransition } from 'react'
 import { migratePrivacy } from '../lib/privateInfo'
 import { PhoneFileReceiveModal } from './PhoneFileTransfer'
 import NavIcon from './NavIcon'
@@ -107,6 +107,14 @@ export default function Layout({ children }) {
   // PC 메뉴 폭은 Astryx SideNav 가 정함 (접힘·펼침) → 재서 본문을 그만큼 띄움
   const navRef = useRef(null)
   const [navW, setNavW] = useState(56)
+  // 하위 탭: 누르는 즉시 흰 칸이 미끄러져 가고, 새 화면은 준비되면 바뀜 (그동안 지금 화면 유지)
+  const [subPick, setSubPick] = useState(null)
+  const subValue = subPick && subPick.from === location.pathname ? subPick.to : location.pathname
+  const goSub = v => {
+    if (!v || v === location.pathname) return
+    setSubPick({ from: location.pathname, to: v })
+    startTransition(() => navigate(v))
+  }
   useEffect(() => {
     const el = navRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -235,7 +243,7 @@ export default function Layout({ children }) {
             {/* 하위 탭: 둥근 알약 모양 탭 스위치. 많아서 넘치면 옆으로 밀어 봄 */}
             <div style={{width:'max-content'}}>
             <AstryxPage>
-              <SegmentedControl label={curGroup.label} size="md" value={location.pathname} onChange={v => v && v !== location.pathname && navigate(v)}>
+              <SegmentedControl label={curGroup.label} size="md" value={subValue} onChange={goSub}>
                 {curGroup.items.map(it => <SegmentedControlItem key={it.path} value={it.path} label={it.label}/>)}
               </SegmentedControl>
             </AstryxPage>
@@ -274,6 +282,10 @@ export default function Layout({ children }) {
         /* 페이지가 자기 바탕색을 쓸 때 (매출입력 디자인 시안) — main-content 여백까지 채움 */
         .page-surface { margin: -28px -30px; padding: 28px 30px; min-height: 100vh; box-sizing: border-box; }
         .tabbar-scroll::-webkit-scrollbar, .hk-subtabs::-webkit-scrollbar { display: none; }
+        /* 하위 탭 스위치를 알약처럼 완전히 둥글게 (Astryx 내부 반경 변수만 바꿈) */
+        .hk-subtabs [role=radiogroup] { --_segmented-control-radius: 999px !important; }
+        /* 흰 칸이 미끄러지는 속도: 조금 느리고 끝에서 살살 멈추게 (Astryx가 이 칸의 transition을 읽어서 씀) */
+        .hk-subtabs [role=radio] { transition-duration: 420ms !important; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important; }
         @media (max-width: 768px) {
           .page-surface { margin: -70px -14px -80px; padding: 70px 14px 80px; }
         }
