@@ -4,6 +4,8 @@ import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
 import { Badge } from '@astryxdesign/core/Badge'
+import { useState } from 'react'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { LedgerCard } from '../astryx/AstryxPage'
 import { SLOT_LABEL, extraOf, bonusParts, boostStart } from '../lib/boost'
 
@@ -25,6 +27,7 @@ function Rule({ n, title, children }) {
 const P = ({ children }) => <Text type="supporting">{children}</Text>
 
 export default function BoostGuide({ cfg, rules }) {
+  const [part, setPart] = useState('intro') // 가이드를 4칸으로 나눠서 한 칸씩 (스크롤 줄이기)
   const ex = extraOf(cfg)
   const split = cfg?.split || '15:00'
   const pen = +(cfg?.penaltyPct ?? 50)
@@ -53,6 +56,18 @@ export default function BoostGuide({ cfg, rules }) {
 
   return (
     <VStack gap={4}>
+      <div className="hk-pill" style={{overflowX:'auto', scrollbarWidth:'none'}}>
+        <div style={{width:'max-content'}}>
+          <SegmentedControl label="부스트 가이드" value={part} onChange={v => v && setPart(v)}>
+            <SegmentedControlItem value="intro" label="부스트란?"/>
+            <SegmentedControlItem value="time" label="타임"/>
+            <SegmentedControlItem value="pay" label="받는 돈"/>
+            <SegmentedControlItem value="faq" label="자주 묻는 것"/>
+          </SegmentedControl>
+        </div>
+      </div>
+
+      {part === 'intro' && <>
       <Card variant="red">
         <VStack gap={2}>
           <Text type="large" weight="bold" color="inherit">부스트가 뭐예요?</Text>
@@ -62,13 +77,20 @@ export default function BoostGuide({ cfg, rules }) {
         </VStack>
       </Card>
 
-      <LedgerCard title="부스트 규칙">
+      <LedgerCard title="조건">
         <VStack gap={4}>
           <Rule n={1} title="조건: 이 매출을 넘으면">
             {rules.length === 0 ? <P>아직 조건이 없어요. 사장님이 정하면 여기에 나와요.</P> : rules.map(r => (
               <P key={r.id}>{`${r.name ? `${r.name}: ` : ''}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
             ))}
           </Rule>
+        </VStack>
+      </LedgerCard>
+      </>}
+
+      {part === 'time' && (
+      <LedgerCard title="타임 나누기">
+        <VStack gap={4}>
           <Rule n={2} title="타임 나누기">
             <P>{`오전 타임: 문 연 때부터 ${split} 전까지 일한 시간. 매출은 얼리 + 오전 + 미들이에요.`}</P>
             <P>{`오후 타임: ${split}부터 마감까지 일한 시간. 매출은 하루 매출에서 오전 타임 매출을 뺀 나머지예요.`}</P>
@@ -79,6 +101,13 @@ export default function BoostGuide({ cfg, rules }) {
             {amRule && pmRule && <P>{`예: 9시~19시 일하고 오전·오후 둘 다 달성 → 오전 타임 시간만 +${(+amRule.amount).toLocaleString('ko-KR')}원, ${split} 이후는 원래 시급.`}</P>}
             {dayRule && <P>하루 전체 조건은 따로예요. 달성하면 오전·오후 부스트에 더해서 받아요.</P>}
           </Rule>
+        </VStack>
+      </LedgerCard>
+      )}
+
+      {part === 'pay' && (
+      <LedgerCard title="받는 돈">
+        <VStack gap={4}>
           <Rule n={4} title="오래·성실하게 일하면 % 더">
             <P>{`연속 개근: 1달마다 +${streakPct}% (최대 ${streakMax}달, +${streakPct * streakMax}%)`}</P>
             {tiers.length > 0 && <P>{`근속: ${tiers.map(t => `${yrs(t.months)} +${t.pct}%`).join(' · ')} (가장 높은 단계 하나)`}</P>}
@@ -97,7 +126,9 @@ export default function BoostGuide({ cfg, rules }) {
           </Rule>
         </VStack>
       </LedgerCard>
+      )}
 
+      {part === 'faq' && (
       <LedgerCard title="자주 묻는 것">
         <VStack gap={3}>
           {faq.map(([q, a]) => (
@@ -108,6 +139,7 @@ export default function BoostGuide({ cfg, rules }) {
           ))}
         </VStack>
       </LedgerCard>
+      )}
     </VStack>
   )
 }

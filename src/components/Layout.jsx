@@ -281,11 +281,11 @@ export default function Layout({ children }) {
       <style>{`
         /* 페이지가 자기 바탕색을 쓸 때 (매출입력 디자인 시안) — main-content 여백까지 채움 */
         .page-surface { margin: -28px -30px; padding: 28px 30px; min-height: 100vh; box-sizing: border-box; }
-        .tabbar-scroll::-webkit-scrollbar, .hk-subtabs::-webkit-scrollbar { display: none; }
+        .tabbar-scroll::-webkit-scrollbar, .hk-subtabs::-webkit-scrollbar, .hk-pill::-webkit-scrollbar { display: none; }
         /* 하위 탭 스위치를 알약처럼 완전히 둥글게 (Astryx 내부 반경 변수만 바꿈) */
-        .hk-subtabs [role=radiogroup] { --_segmented-control-radius: 999px !important; }
+        .hk-subtabs [role=radiogroup], .hk-pill [role=radiogroup] { --_segmented-control-radius: 999px !important; }
         /* 흰 칸이 미끄러지는 속도: 조금 느리고 끝에서 살살 멈추게 (Astryx가 이 칸의 transition을 읽어서 씀) */
-        .hk-subtabs [role=radio] { transition-duration: 420ms !important; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important; }
+        .hk-subtabs [role=radio], .hk-pill [role=radio] { transition-duration: 420ms !important; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important; }
         @media (max-width: 768px) {
           .page-surface { margin: -70px -14px -80px; padding: 70px 14px 80px; }
         }
