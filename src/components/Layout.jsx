@@ -20,7 +20,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Card } from '@astryxdesign/core/Card'
 import { Avatar } from '@astryxdesign/core/Avatar'
 import { AstryxPage, Legacy } from '../astryx/AstryxPage'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import AGradeBadge from '../astryx/GradeBadge'
 
 // 큰 메뉴(묶음)를 저장된 순서대로 정렬. 저장값에는 묶음 키('g:…')나 예전 방식의 경로가 섞여 있을 수 있음:
@@ -232,11 +232,14 @@ export default function Layout({ children }) {
         {/* 탭을 옮길 때마다 새로 붙어서 화면이 떠오르며 나타남 (appView.css .hk-page) */}
         {curGroup && curGroup.items.length > 1 && (
           <div className="hk-subtabs" style={{overflowX:'auto', scrollbarWidth:'none', marginBottom:16}}>
+            {/* 하위 탭: 둥근 알약 모양 탭 스위치. 많아서 넘치면 옆으로 밀어 봄 */}
+            <div style={{width:'max-content'}}>
             <AstryxPage>
-              <TabList value={location.pathname} onChange={v => v && v !== location.pathname && navigate(v)}>
-                {curGroup.items.map(it => <Tab key={it.path} value={it.path} label={it.label}/>)}
-              </TabList>
+              <SegmentedControl label={curGroup.label} size="md" value={location.pathname} onChange={v => v && v !== location.pathname && navigate(v)}>
+                {curGroup.items.map(it => <SegmentedControlItem key={it.path} value={it.path} label={it.label}/>)}
+              </SegmentedControl>
             </AstryxPage>
+            </div>
           </div>
         )}
         <div key={location.pathname} className="hk-page">{children}</div>
