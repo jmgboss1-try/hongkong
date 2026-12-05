@@ -1,6 +1,7 @@
 // 부스트 (/boost, 직원·사장님·매장계정): 오전·오후 타임 매출이 기준을 넘으면 그 타임에 일한 직원이 시급 추가를 받음.
 // 그날 지각·조퇴하면 절반. 사장님이 설정에서 조건을 정하고, '상여에 넣기'로 지급 (급여관리에서도 가능). 계산은 src/lib/boost.js
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { db } from '../firebase'
 import { doc, getDoc, setDoc, getDocs, collection } from 'firebase/firestore'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
@@ -17,7 +18,6 @@ import { Table } from '@astryxdesign/core/Table'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { Divider } from '@astryxdesign/core/Divider'
 import { Grid } from '@astryxdesign/core/Grid'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
@@ -227,9 +227,7 @@ export default function Boost() {
         </Card>
       )}
 
-      <TabList value={tab} onChange={v => v && setTab(v)}>
-        {tabs.map(([v, l]) => <Tab key={v} value={v} label={l}/>)}
-      </TabList>
+      <PillTabs label="부스트" value={tab} onChange={setTab} items={tabs}/>
 
       {tab === 'guide' && <BoostGuide cfg={cfg} rules={rules}/>}
 

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { Text } from '@astryxdesign/core/Text'
 import { Banner } from '@astryxdesign/core/Banner'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { Card } from '@astryxdesign/core/Card'
 import { Grid } from '@astryxdesign/core/Grid'
 import { Button } from '@astryxdesign/core/Button'
@@ -73,9 +73,7 @@ export default function Points() {
     <AstryxPage>
     <VStack gap={4} maxWidth={900}>
       <PageHeader title="포인트" right={<Text color="secondary">{config.start.replace('-', '년 ').replace(/^(\d+년 )0?/, '$1')}월부터 적립</Text>}/>
-      <TabList value={tab} onChange={setTab} hasDivider overflow="auto">
-        {tabs.map(([k, l]) => <Tab key={k} value={k} label={l}/>)}
-      </TabList>
+      <PillTabs label="포인트" value={tab} onChange={setTab} items={tabs}/>
       {msg && <Banner status={msg.includes('못') ? 'error' : 'success'} title={msg}/>}
 
       {tab === 'mine' && <Mine me={staff[0]} ledger={ledgerOf(staff[0])} requests={shop.requests.filter(r => r.uid === user.uid)} uid={user.uid} personalOk={personal[user.uid]?.ok}/>}

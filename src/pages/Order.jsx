@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { db } from '../firebase'
 import { collection, addDoc, getDocs, doc, updateDoc, deleteDoc, orderBy, query } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
@@ -9,7 +10,6 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { TextInput } from '@astryxdesign/core/TextInput'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { AstryxPage, PageHeader, LedgerCard } from '../astryx/AstryxPage'
@@ -138,11 +138,7 @@ export default function Order() {
         ))}
       </Grid>
 
-      <TabList value={activeTab} onChange={v=>v && setActiveTab(v)}>
-        <Tab value="list" label="요청 목록"/>
-        <Tab value="add" label="요청 등록"/>
-        {isOwner && <Tab value="preset" label="품목 관리"/>}
-      </TabList>
+      <PillTabs label="발주" value={activeTab} onChange={setActiveTab} items={[['list','요청 목록'], ['add','요청 등록'], isOwner && ['preset','품목 관리']]}/>
 
       {activeTab==='list' && <>
         <HStack>

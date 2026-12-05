@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -10,7 +11,6 @@ import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Grid } from '@astryxdesign/core/Grid'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { Selector } from '@astryxdesign/core/Selector'
@@ -265,8 +265,8 @@ export default function Checklist() {
   // ── 오늘 할 일: 오전 · 오후 · 완료 탭. 체크하면 그 줄이 '완료' 탭으로 날아가며 사라짐 ──
   const [taskTab, setTaskTab] = useState(() => new Date().getHours() < 15 ? '오전' : '오후')
   const [leaving, setLeaving] = useState({})   // 날아가는 중인 칸 {key: true} (그동안은 목록에 체크된 채로 남김)
-  // 날아갈 곳: '완료' 탭 (Astryx TabList 안이라 ref 대신 화면에서 찾음)
-  const doneTabRef = { get current() { return [...document.querySelectorAll('.astryx-tab, [role="tab"]')].find(el => el.textContent.trim().startsWith('완료')) || null } }
+  // 날아갈 곳: '완료' 탭 (탭 스위치 안이라 ref 대신 화면에서 찾음)
+  const doneTabRef = { get current() { return [...document.querySelectorAll('.astryx-tab, [role="tab"], [role="radio"]')].find(el => el.textContent.trim().startsWith('완료')) || null } }
   function completeTask(key, el) {
     const btn = el?.closest('[data-task]')
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -782,11 +782,7 @@ export default function Checklist() {
                   description={`${it.alertUid && alertNameOf(it.alertUid) ? `${alertNameOf(it.alertUid)}님 — ` : ''}${it.alertMsg || '일찍 출근 필요'}`}/>
               ))}
 
-              <TabList value={taskTab} onChange={setTaskTab} layout="fill" hasDivider>
-                {[['오전', todayLeft('오전')], ['오후', todayLeft('오후')], ['완료', todayDoneSlots.length]].map(([k, n]) => (
-                  <Tab key={k} value={k} label={k} endContent={<Badge variant={k==='완료' ? 'success' : 'neutral'} label={String(n)}/>}/>
-                ))}
-              </TabList>
+              <PillTabs label="오늘 할 일" fill value={taskTab} onChange={setTaskTab} items={[['오전', todayLeft('오전')], ['오후', todayLeft('오후')], ['완료', todayDoneSlots.length]].map(([k, n]) => [k, `${k} ${n}`])}/>
 
               {taskTab !== '완료' ? (() => {
                 const list = todaySlots.filter(x => x.time===taskTab && (!isChecked(today, x.key) || leaving[x.key]))

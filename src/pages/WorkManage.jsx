@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { VStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
 import { Grid } from '@astryxdesign/core/Grid'
 import { Selector } from '@astryxdesign/core/Selector'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { HStack } from '@astryxdesign/core/Layout'
 import { Button } from '@astryxdesign/core/Button'
 import { Table } from '@astryxdesign/core/Table'
@@ -344,11 +344,7 @@ function getEmpStats(emp) {
       </Grid>
 
       {/* 보기: 오늘 근무 · 전체 요약 · 직원별 */}
-      <TabList value={viewKey} onChange={setViewKey} hasDivider overflow="auto">
-        <Tab value="today" label="오늘 근무"/>
-        <Tab value="all" label="전체 요약"/>
-        {employees.map(e => <Tab key={e.uid} value={e.uid} label={e.name}/>)}
-      </TabList>
+      <PillTabs label="근무 보기" value={viewKey} onChange={setViewKey} items={[['today','오늘 근무'], ['all','전체 요약'], ...employees.map(e => [e.uid, e.name])]}/>
 
       {/* 이번달 퇴직금 지급 내역 */}
       {Object.keys(severance).length > 0 && (

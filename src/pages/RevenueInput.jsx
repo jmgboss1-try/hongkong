@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -9,7 +10,6 @@ import { Banner } from '@astryxdesign/core/Banner'
 import { Divider } from '@astryxdesign/core/Divider'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
 import { Table } from '@astryxdesign/core/Table'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { Stepper, Step } from '@astryxdesign/core/Stepper'
 import { AstryxPage, Legacy, PageHeader } from '../astryx/AstryxPage'
 import CountUp from '../components/CountUp'
@@ -294,11 +294,7 @@ export default function RevenueInput() {
           ))}
         </Stepper>
 
-        <TabList value={activeSession} onChange={setActiveSession} layout="fill" hasDivider size="lg">
-          {sessionKeys.map(key => (
-            <Tab key={key} value={key} label={sessionInfo[key].label} endContent={doneOf(key) ? <StatusDot variant="success" label="입력됨"/> : undefined}/>
-          ))}
-        </TabList>
+        <PillTabs label="입력할 때" value={activeSession} onChange={setActiveSession} items={sessionKeys.map(key => [key, sessionInfo[key].label, doneOf(key) ? <StatusDot variant="success" label="입력됨"/> : undefined])}/>
 
         {loading ? <Text color="secondary">불러오는 중...</Text> : (
           <Card key={activeSession}>

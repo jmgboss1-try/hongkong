@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { VStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
 import { Grid } from '@astryxdesign/core/Grid'
@@ -10,7 +11,6 @@ import { DateInput } from '@astryxdesign/core/DateInput'
 import { Card } from '@astryxdesign/core/Card'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Table, useTableRowExpansion } from '@astryxdesign/core/Table'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { Selector } from '@astryxdesign/core/Selector'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { List, ListItem } from '@astryxdesign/core/List'
@@ -760,10 +760,7 @@ const [payingDate, setPayingDate]     = useState('')
 
       {/* 지출 입력 */}
       <LedgerCard title="지출 입력" right={
-        <TabList value={inputMode} onChange={v=>v && setInputMode(v)}>
-          <Tab value="bank" label="계좌내역 엑셀·PDF"/>
-          <Tab value="manual" label="직접 입력"/>
-        </TabList>}>
+        <PillTabs label="지출 입력" size="sm" value={inputMode} onChange={setInputMode} items={[['bank','계좌내역 엑셀·PDF'], ['manual','직접 입력']]}/>}>
         <div id="expense-input" style={{scrollMarginTop:70}}/>
         {inputMode === 'bank' && (
             <BankImport categories={categories} onSaved={months=>{

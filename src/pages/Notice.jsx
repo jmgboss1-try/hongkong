@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { db } from '../firebase'
 import { collection, addDoc, getDocs, doc, updateDoc, deleteDoc, orderBy, query } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
@@ -12,7 +13,6 @@ import { Button } from '@astryxdesign/core/Button'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { AstryxPage, PageHeader, LedgerCard } from '../astryx/AstryxPage'
 
@@ -261,10 +261,10 @@ export default function Notice() {
     <AstryxPage>
     <VStack gap={4}>
       <PageHeader title="공지 · 메모" sub="공지사항 및 직원 메모"/>
-      <TabList value={activeTab} onChange={v=>{ if (!v) return; setActiveTab(v); markRead(v) }}>
-        <Tab value="notice" label={newNoticeCount > 0 ? `공지사항 (새 글 ${newNoticeCount})` : '공지사항'}/>
-        <Tab value="memo" label={newMemoCount > 0 ? `직원 메모 (새 글 ${newMemoCount})` : '직원 메모'}/>
-      </TabList>
+      <PillTabs label="공지·메모" value={activeTab} onChange={v=>{ setActiveTab(v); markRead(v) }} items={[
+        ['notice', newNoticeCount > 0 ? `공지사항 (새 글 ${newNoticeCount})` : '공지사항'],
+        ['memo', newMemoCount > 0 ? `직원 메모 (새 글 ${newMemoCount})` : '직원 메모'],
+      ]}/>
 
       {activeTab==='notice' && <>
         {isOwner && composer({ title:'공지 작성', placeholder:'공지사항을 입력하세요...', text:newNotice, setText:setNewNotice, images:newNoticeImages, setImages:setNewNoticeImages,

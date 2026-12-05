@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
 import { Grid } from '@astryxdesign/core/Grid'
@@ -10,7 +11,6 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Selector } from '@astryxdesign/core/Selector'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { TextInput } from '@astryxdesign/core/TextInput'
@@ -58,11 +58,7 @@ export default function MenuManage() {
     <AstryxPage>
     <VStack gap={4}>
       <PageHeader title="메뉴 · 주문"/>
-      <TabList value={tab} onChange={k=>k && pick(k)}>
-        <Tab value="orders" label="QR 주문"/>
-        <Tab value="menu" label="메뉴 고치기"/>
-        <Tab value="settings" label="배달 설정"/>
-      </TabList>
+      <PillTabs label="메뉴·주문" value={tab} onChange={pick} items={[['orders','QR 주문'], ['menu','메뉴 고치기'], ['settings','배달 설정']]}/>
       {tab === 'orders' && <Orders/>}
       {/* 한 번 연 메뉴 화면은 주문 탭에 갔다 와도 그대로 (다시 불러오지 않고, 저장 안 한 고침도 남음). 끌어서 순서 바꾸기가 있어 아직 예전 모양 */}
       {menuOpened && <div hidden={tab === 'orders'}><MenuEditor tab={tab === 'orders' ? 'menu' : tab}/></div>}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { db } from '../firebase'
 import { doc, setDoc } from 'firebase/firestore'
 import Avatar from './Avatar'
@@ -13,7 +14,6 @@ import { Card } from '@astryxdesign/core/Card'
 import { Grid } from '@astryxdesign/core/Grid'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { Legacy } from '../astryx/AstryxPage'
 import { loadAvatarRules, perfectStreaks, tenureMonths, canUse, tierLabel, itemKey, allowedLook } from '../lib/avatarRules'
 
@@ -122,9 +122,7 @@ export default function AvatarEditor({ uid, userData, title = '내 캐릭터', h
               {big(look, [], changed ? '바꾼 뒤' : '미리보기')}
             </HStack>
             <VStack gap={2}>
-              <TabList value={tab} onChange={v=>v && setTab(v)}>
-                {TABS.map(([k, l]) => <Tab key={k} value={k} label={l}/>)}
-              </TabList>
+              <PillTabs label="꾸미기" value={tab} onChange={setTab} items={TABS}/>
               {tab === 'face' && <>
                 {row('피부', colors(SKINS, 'skin', '피부색'))}
                 {row('눈', picks(EYES, 'eyes'))}

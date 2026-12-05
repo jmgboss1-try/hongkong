@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { db } from '../firebase'
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore'
 import { PhotoField, PhotoViewer } from '../astryx/PhotoField'
@@ -11,7 +12,6 @@ import { Button } from '@astryxdesign/core/Button'
 import { Divider } from '@astryxdesign/core/Divider'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { AstryxPage, Legacy, PageHeader, LedgerCard } from '../astryx/AstryxPage'
@@ -318,10 +318,7 @@ export default function LossClaims() {
         </LedgerCard>
       )}
 
-      <TabList value={tab} onChange={v=>v && setTab(v)}>
-        <Tab value="open" label={`진행중 (${openList.length})`}/>
-        <Tab value="done" label={`완료 (${doneList.length})`}/>
-      </TabList>
+      <PillTabs label="사고 목록" value={tab} onChange={setTab} items={[['open', `진행중 (${openList.length})`], ['done', `완료 (${doneList.length})`]]}/>
 
       {loading ? <Text color="secondary">불러오는 중...</Text> : shown.length === 0 ? (
         <EmptyState title={tab==='open' ? '진행중인 사고가 없습니다' : '완료된 사고가 없습니다'} isCompact/>

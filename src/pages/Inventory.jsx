@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PillTabs from '../astryx/PillTabs'
 import { db } from '../firebase'
 import { collection, addDoc, getDocs, doc, setDoc, deleteDoc, orderBy, query, where } from 'firebase/firestore'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
@@ -8,7 +9,6 @@ import { Button } from '@astryxdesign/core/Button'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { Table } from '@astryxdesign/core/Table'
-import { TabList, Tab } from '@astryxdesign/core/TabList'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { AstryxPage, PageHeader, LedgerCard } from '../astryx/AstryxPage'
@@ -156,12 +156,7 @@ export default function Inventory() {
     <AstryxPage>
     <VStack gap={4}>
       <PageHeader title="재고관리" sub="사장 전용 — 식재료/소스 관리"/>
-      <TabList value={activeTab} onChange={v=>v && setActiveTab(v)}>
-        <Tab value="list" label="품목 목록"/>
-        <Tab value="log" label="입고/사용 기록"/>
-        <Tab value="history" label="기록 내역"/>
-        <Tab value="stats" label="기간별 통계"/>
-      </TabList>
+      <PillTabs label="재고" value={activeTab} onChange={setActiveTab} items={[['list','품목 목록'], ['log','입고/사용 기록'], ['history','기록 내역'], ['stats','기간별 통계']]}/>
 
       {loading ? <Text color="secondary">불러오는 중...</Text> : <>
         {activeTab==='list' && <>
