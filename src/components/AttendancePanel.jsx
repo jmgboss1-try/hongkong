@@ -57,11 +57,11 @@ export default function AttendancePanel({ curMonth, nameMap, onApplied }) {
       let a = aSnap.exists() ? aSnap.data() : {}
       // 사장님·매장계정·투자자 기록은 근무관리에서 빼고 근무시간에도 반영하지 않음 (사장님이 출퇴근 화면을 열었던 기록 등)
       const skip = new Set()
-      uSnap.forEach(d => { if (['owner','store','investor'].includes(d.data().role)) skip.add(d.id) })
+      uSnap.forEach(d => { if (['owner','store','investor'].includes(d.data().role) || d.data().noWork) skip.add(d.id) })   // 근무 관리 제외 직원도
       a = Object.fromEntries(Object.entries(a).filter(([uid]) => !skip.has(uid)))
       setCfg(cSnap.exists() ? cSnap.data() : null)
       const list = []
-      uSnap.forEach(d => { const u = d.data(); if (u.status==='approved' && !['owner','store','investor'].includes(u.role)) list.push({ uid:d.id, ...u }) })
+      uSnap.forEach(d => { const u = d.data(); if (u.status==='approved' && !u.noWork && !['owner','store','investor'].includes(u.role)) list.push({ uid:d.id, ...u }) })
       setStaff(list.sort((x,y)=>(x.joinDate||'').localeCompare(y.joinDate||'')))
       setHolidays(hol?.list || []); setSubs(sub?.list || []); setReward(rw); setPlan(pl)
       if (sync) {

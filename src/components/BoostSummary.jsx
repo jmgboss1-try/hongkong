@@ -28,7 +28,7 @@ export default function BoostSummary({ month, staff, onPaid }) {
         const d = { cfg: { ...DEFAULT_BOOST, ...(c.data() || {}) }, m: m.data() || {}, att: a.data() || {}, streaks }
         // 매장 화면(포스)용 '누가 얼마 받았나' 요약도 최신으로
         if ((staff || []).length && (d.cfg.rules || []).length) {
-          const ppl = staff.map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate, baseWage: wageForMonth(s, month) }))
+          const ppl = staff.map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate, noWork: s.noWork, baseWage: wageForMonth(s, month) }))
           saveBoostBoardQuiet(month, computeBoost({ ym: month, cfg: d.cfg, days: d.m.days || {}, att: d.att, staff: ppl, streaks, adjust: d.m.adjust }).byUid, d.m.board)
         }
         if (!off) setData(d)
@@ -37,7 +37,7 @@ export default function BoostSummary({ month, staff, onPaid }) {
     return () => { off = true }
   }, [month, (staff || []).length])  // eslint-disable-line react-hooks/exhaustive-deps
   if (!data || !(data.cfg.rules || []).length) return null
-  const people = (staff || []).map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate, baseWage: wageForMonth(s, month) }))  // 급여관리 직원 목록에는 시급(개인 정보)이 합쳐져 있음
+  const people = (staff || []).map(s => ({ uid: s.uid, name: s.name, joinDate: s.joinDate, noWork: s.noWork, baseWage: wageForMonth(s, month) }))  // 급여관리 직원 목록에는 시급(개인 정보)이 합쳐져 있음
   const res = computeBoost({ ym: month, cfg: data.cfg, days: data.m.days || {}, att: data.att, staff: people, streaks: data.streaks, adjust: data.m.adjust })
   const paid = data.m.paid || {}
   const rows = people.map(p => {

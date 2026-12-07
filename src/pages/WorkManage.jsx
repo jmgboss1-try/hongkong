@@ -162,7 +162,7 @@ export default function WorkManage() {
       usersSnap.forEach(d => {
         const u = ({ ...d.data(), ...(privMap[d.id] || {}) })
         nameData[d.id] = u.name
-        if(u.status==='approved' && u.role!=='owner' && u.role!=='store' && u.role!=='investor' && u.payType!=='fixed') {
+        if(u.status==='approved' && !u.noWork && u.role!=='owner' && u.role!=='store' && u.role!=='investor' && u.payType!=='fixed') {
           finalEmps.push({
             uid:d.id,
             name:u.name,

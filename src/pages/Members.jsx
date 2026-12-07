@@ -11,6 +11,7 @@ import { Banner } from '@astryxdesign/core/Banner'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { Selector } from '@astryxdesign/core/Selector'
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { AstryxPage, Legacy, PageHeader } from '../astryx/AstryxPage'
 import CountUp from '../components/CountUp'
@@ -134,7 +135,7 @@ function MemberCard({ m, onEdit, onRetire }) {
           <VStack gap={1}>
             <HStack gap={2} vAlign="center" wrap="wrap">
               <Heading level={4}>{m.name}</Heading>
-              <GradeBadge joinDate={m.joinDate}/><RoleBadge role={m.role}/>
+              <GradeBadge joinDate={m.joinDate}/><RoleBadge role={m.role}/>{m.noWork && <Badge label="근무 관리 제외"/>}
               <CertBadge date={m.healthCertDate}/>
             </HStack>
             <Text type="supporting" color="secondary">입사일: {m.joinDate||'미입력'} · 근속 {tenure}</Text>
@@ -359,6 +360,8 @@ export default function Members() {
         position: (form.positions?.length ? form.positions : [form.position || 'hall'])[0],
         // 일찍 출근 자동 인정 분 (null = 매장 기본 따름, 근무관리 → NFC 출퇴근 → 설정)
         earlyAuto: form.earlyAuto === '' || form.earlyAuto == null ? null : +form.earlyAuto,
+        // 근무 관리에서 제외: 스케쥴·근무관리·출퇴근·개근·부스트에서 빠짐 (급여는 급여관리에서 따로)
+        noWork: !!form.noWork,
       })
 
       await load()
@@ -542,6 +545,11 @@ export default function Members() {
                 })}
               </HStack>
               <Text type="supporting" color="secondary">주 {Array.isArray(form.workDays)?form.workDays.length:5}일 소정근로</Text>
+            </VStack>
+
+            <VStack gap={2}>
+              <HStack><CheckboxInput label="근무 관리에서 제외" value={!!form.noWork} onChange={v=>setF('noWork', v)}/></HStack>
+              <Text type="supporting" color="secondary">켜면 스케쥴·근무관리·출퇴근(NFC)·개근·부스트에 안 나와요. 급여관리에는 그대로 있어요</Text>
             </VStack>
 
             <VStack gap={2}>

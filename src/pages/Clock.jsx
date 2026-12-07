@@ -28,7 +28,7 @@ export default function Clock() {
   const started = useRef(false)
 
   // 사장님은 출퇴근을 기록하지 않음 (월급제, 근무관리·스케쥴에도 안 나옴)
-  const staffOk = user && userData && !isStore && !isInvestor && !isOwner && !['pending','rejected','retired'].includes(userData.status)
+  const staffOk = user && userData && !isStore && !isInvestor && !isOwner && !userData.noWork && !['pending','rejected','retired'].includes(userData.status)
 
   async function readRec(ym, dd) {
     const s = await getDoc(doc(db,'attendance',ym))
@@ -160,7 +160,7 @@ export default function Clock() {
 
   if (!userData) return wrap(<Text color="secondary">불러오는 중...</Text>)
   if (!staffOk) return wrap(
-    <Text type="large">{isOwner ? '사장님은 출퇴근을 찍지 않아도 돼요. 기록은 남기지 않았어요.' : isStore || isInvestor ? '직원 본인 계정으로 로그인해야 출퇴근을 찍을 수 있어요.' : '아직 가입 승인이 안 됐어요. 사장님께 승인을 요청해 주세요.'}</Text>
+    <Text type="large">{isOwner ? '사장님은 출퇴근을 찍지 않아도 돼요. 기록은 남기지 않았어요.' : userData.noWork ? '출퇴근을 찍지 않아도 되는 계정이에요. 기록은 남기지 않았어요.' : isStore || isInvestor ? '직원 본인 계정으로 로그인해야 출퇴근을 찍을 수 있어요.' : '아직 가입 승인이 안 됐어요. 사장님께 승인을 요청해 주세요.'}</Text>
   )
   if (phase === 'working') return wrap(<Text type="large" color="secondary">{msg}</Text>)
   if (phase === 'error') return wrap(

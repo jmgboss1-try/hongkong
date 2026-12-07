@@ -44,7 +44,7 @@ export async function loadEligible(ym) {
   const list = []
   usersSnap.forEach(d => {
     const u = { uid:d.id, ...d.data() }
-    if (u.status !== 'approved' || ['owner','store','investor'].includes(u.role)) return
+    if (u.status !== 'approved' || u.noWork || ['owner','store','investor'].includes(u.role)) return
     const st = monthStatus({ ym, uid:u.uid, user:u, recs:ctx.att[u.uid], holidays:ctx.holidays, subs:ctx.subs, plan:ctx.plan, since:ctx.since })
     if (st.perfect && st.monthOver) list.push({ uid:u.uid, name:u.name })
   })

@@ -514,7 +514,7 @@ export default function Payroll() {
         if(isRetired && (!data.leaveDate || data.leaveDate < curMonth+'-01')) return
         if(data.role === 'investor' || data.role === 'store') return
 if(!isActive && !isRetired) return
-        emps.push({uid:d.id, name:data.name, wage:data.wage||10030, joinDate:data.joinDate||'', shiftTimes:data.shiftTimes||{},
+        emps.push({uid:d.id, name:data.name, wage:data.wage||10030, joinDate:data.joinDate||'', noWork:!!data.noWork, shiftTimes:data.shiftTimes||{},
             wageHistory:data.wageHistory||[], workDays:data.workDays||[1,2,3,4,5],
             avgHours:data.avgHours||8, employType:data.employType||'part',
             holidayBase:data.holidayBase||'contract',

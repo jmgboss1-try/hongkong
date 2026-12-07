@@ -129,7 +129,7 @@ export default function Staff() {
         ])
         if (off) return
         const list = []
-        usersSnap.forEach(d => { const u = d.data(); if (u.status==='approved' && !['owner','store','investor'].includes(u.role)) list.push({ uid:d.id, ...u }) })
+        usersSnap.forEach(d => { const u = d.data(); if (u.status==='approved' && !u.noWork && !['owner','store','investor'].includes(u.role)) list.push({ uid:d.id, ...u }) })
         setStaff(list.sort((a,b)=>(a.joinDate||'').localeCompare(b.joinDate||'')))
         setSubs(subDoc?.list || []); setHolidays(holDoc?.list || []); setCfg(cfgDoc)
         const a = {}, e = {}, pl = {}

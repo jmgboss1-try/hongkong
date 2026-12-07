@@ -62,6 +62,7 @@ export function pointLedger({ uid, user, config, months, personal, requests, now
     if (join && ym < join) continue
     ev.push({ date: `${ym}-01`, amount: +config.monthly || 0, kind: 'monthly', note: `${+ym.slice(5)}월 기본 포인트` })
     const prev = addMonth(ym, -1), pc = months[prev]
+    if (user?.noWork) continue   // 근무 관리 제외 직원: 기본 포인트만 (개근·지각·결근 없음)
     if (pc && (+config.boost || 0) > 0) {
       const ps = monthStatus({ ym: prev, uid, user, recs: pc.att[uid], holidays: pc.holidays, subs: pc.subs, plan: pc.plan, since: pc.since, now })
       if (ps.perfect && ps.monthOver) ev.push({ date: `${ym}-01`, amount: +config.boost, kind: 'boost', note: `${+prev.slice(5)}월 개근 부스트` })

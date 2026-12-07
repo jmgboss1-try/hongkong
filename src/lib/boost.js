@@ -160,7 +160,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
     const excluded = new Set(cfg?.exclude || [])   // 사장님이 부스트에서 뺀 직원
     for (const who of staff) {
       const uid = who.uid
-      if (excluded.has(uid)) continue
+      if (excluded.has(uid) || who?.noWork) continue   // 근무 관리 제외 직원 (인원관리)
       const rec = att?.[uid]?.[dd]; if (!rec?.in) continue
       const { late, left } = lateOrLeft(rec)
       const half = late || left, k = half ? pct / 100 : 1

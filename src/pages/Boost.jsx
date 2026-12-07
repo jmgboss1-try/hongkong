@@ -75,7 +75,7 @@ export default function Boost() {
         setMdoc(m.exists() ? m.data() : {})
         setAtt(a.exists() ? a.data() : {})
         const people = []
-        us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, ...u }) })
+        us.forEach(d => { const u = d.data(); if (u.status === 'approved' && !u.noWork && !['owner', 'store', 'investor'].includes(u.role)) people.push({ uid: d.id, ...u }) })
         people.sort((x, y) => String(x.name).localeCompare(String(y.name), 'ko'))
         setStaff(people)
         // 시급: 추가 % 를 기본 시급에 붙이므로 필요. 매장계정은 못 읽음 (금액도 안 보여 줌)
