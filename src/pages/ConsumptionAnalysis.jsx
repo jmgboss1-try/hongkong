@@ -34,6 +34,9 @@ const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 const signWon = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n || 0)).toLocaleString('ko-KR')}원`
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}` }
 const thisMonth = () => todayStr().slice(0, 7)
+// 입고일 기준이라 오늘 주문해 내일 들어오는 것도 적을 수 있게 일주일 뒤까지 허용
+const MAX_AHEAD = 7
+const maxDateStr = () => { const d = new Date(); d.setDate(d.getDate() + MAX_AHEAD); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
 const mLabel = ym => `${ym.slice(0,4)}년 ${+ym.slice(5,7)}월`
 const mdLabel = d => `${+d.slice(5,7)}/${+d.slice(8)}`
 const dayLabel = d => `${+d.slice(5,7)}월 ${+d.slice(8)}일 (${DAYS_KR[new Date(+d.slice(0,4), +d.slice(5,7) - 1, +d.slice(8,10)).getDay()]})`
@@ -208,7 +211,7 @@ export default function ConsumptionAnalysis() {
   }
   async function saveLogEdit(l) {
     const e = logEdit, price = numOf(e.price), qty = numOf(e.qty)
-    if (!e.date || e.date > todayStr()) return alert('오늘이나 지난 날짜로 적어 주세요')
+    if (!e.date || e.date > maxDateStr()) return alert(`입고일은 ${MAX_AHEAD}일 뒤까지만 적을 수 있어요`)
     if (!(price > 0) || !(qty > 0)) return alert('가격과 수량을 넣어 주세요')
     const rec = { id: l.id, date: e.date, itemId: l.itemId, src: l.src, price, qty }
     const clash = x => x.id !== l.id && x.date === e.date && x.itemId === l.itemId && normSrc(x.src) === l.src
@@ -258,7 +261,7 @@ export default function ConsumptionAnalysis() {
       if (changed || (count > 0 && !x.dayLog)) prices.push({ itemId: fItem.id, src: x.src, price, qty })
     }
     if (!prices.length && !newBuys.length) return alert('바뀐 시세나 산 개수가 없어요. 가격을 고치거나 산 개수를 넣어 주세요.')
-    if (form.date > todayStr()) return alert('오늘이나 지난 날짜로 적어 주세요')
+    if (form.date > maxDateStr()) return alert(`입고일은 ${MAX_AHEAD}일 뒤까지만 적을 수 있어요`)
     setBusy(true)
     try {
       if (prices.length) await writeLogs(form.date, prices)
@@ -276,6 +279,7 @@ export default function ConsumptionAnalysis() {
   async function saveBuyEdit(b) {
     const e = buyEdit, qty = numOf(e.qty), amount = numOf(e.amount)
     if (!e.date) return alert('날짜를 넣어 주세요')
+    if (e.date > maxDateStr()) return alert(`입고일은 ${MAX_AHEAD}일 뒤까지만 적을 수 있어요`)
     if (!(qty > 0) || !(amount > 0)) return alert('양과 금액을 넣어 주세요')
     const nb = { ...b, date: e.date, qty, amount, ...(numOf(e.packs) > 0 ? { packs: numOf(e.packs) } : {}) }
     const ym = e.date.slice(0, 7)
