@@ -96,21 +96,47 @@ export const isGoalEvent = (ev, today = todayStr()) =>
   ev.kind === 'discount' && +ev.perOrder > 0 && (ev.to || OPEN_END) >= addDays(today, -14)
 export const goalMonths = (ev, today = todayStr()) => {
   const end = (ev.to || OPEN_END) < today ? ev.to : today
-  return monthsOf(addDays(ev.from, -BASE_DAYS), end > ev.from ? end : ev.from)
+  return monthsOf(addDays(ev.from, -BASE_LOOKBACK), end > ev.from ? end : ev.from)
+}
+
+// '평소'에서 뺄 날: 그 앱에 걸린 할인·이벤트 일정이 있던 날 (학사일정·기타는 평소로 둠). exceptId = 지금 보는 일정 자신
+export const PROMO_KINDS = ['discount', 'event']
+export const isPromoDay = (events, date, appKey, exceptId) => (events || []).some(e =>
+  e.id !== exceptId && PROMO_KINDS.includes(e.kind) && e.from && e.from <= date && date <= (e.to || OPEN_END)
+  && (!e.platforms?.length || e.platforms.includes(appKey)))
+// 날짜 목록에서 할인·이벤트 날을 뺌. 전부 빠지면 비교할 게 없으니 원래 목록 그대로
+export function normalDates(events, dates, appKey, exceptId) {
+  const out = dates.filter(d => !isPromoDay(events, d, appKey, exceptId))
+  return out.length ? out : dates
+}
+// 시작 전 '평소' 날짜: 시작 전날부터 거슬러 올라가며 할인·이벤트 없던 날을 BASE_DAYS일 모음 (최대 BASE_LOOKBACK일 전까지)
+export const BASE_LOOKBACK = 70
+export function baseDatesBefore(events, from, appKey, exceptId) {
+  const out = []
+  let skipped = 0
+  for (let i = 1; i <= BASE_LOOKBACK && out.length < BASE_DAYS; i++) {
+    const d = addDays(from, -i)
+    if (isPromoDay(events, d, appKey, exceptId)) skipped++
+    else out.push(d)
+  }
+  return { dates: out.reverse(), skipped }
 }
 
 // 할인 목표: 할인 전 4주 평균(주문·객단가)으로 '같은 이익을 내려면 하루 몇 건'을 구하고, 시작 뒤 실제와 비교
 //  이익 = 주문 × (객단가 × 이익률 − 매장이 내는 건당 할인 비용), 할인 전은 할인 없이. 객단가는 할인 전 값 그대로 둔다고 가정
-export function discountGoal(months, ev, today = todayStr()) {
+//  할인 전 기간에 다른 할인·이벤트가 있던 날은 빼고, 그만큼 더 앞의 날로 4주를 채움 (events 를 넘길 때)
+export function discountGoal(months, ev, today = todayStr(), events = []) {
   const d = discountCost(ev).cost, m = (+ev.margin || DEFAULT_MARGIN) / 100   // d = 매장이 실제로 내는 건당 할인 비용
   const apps = PLATFORMS.filter(p => !ev.platforms?.length || ev.platforms.includes(p.key))
-  const baseDates = dateRange(addDays(ev.from, -BASE_DAYS), addDays(ev.from, -1))
+  const baseOf = Object.fromEntries(apps.map(p => [p.key, baseDatesBefore(events, ev.from, p.key, ev.id)]))
+  const allBase = [...new Set(apps.flatMap(p => baseOf[p.key].dates))].sort()
+  const skipped = Math.max(0, ...apps.map(p => baseOf[p.key].skipped))
   const started = ev.from <= today
   const end = (ev.to || OPEN_END) < today ? ev.to : today
   const during = started ? dateRange(ev.from, end) : []
   const last7 = during.slice(-7)
   const rows = apps.map(p => {
-    const B = stats(months, baseDates, p.key), D = stats(months, during, p.key), L = stats(months, last7, p.key)
+    const B = stats(months, baseOf[p.key].dates, p.key), D = stats(months, during, p.key), L = stats(months, last7, p.key)
     const unit = B.aov != null ? B.aov * m : null
     const baseProfit = B.ordersPerDay != null && unit != null ? B.ordersPerDay * unit : null
     const after = unit != null ? unit - d : null
@@ -135,6 +161,6 @@ export function discountGoal(months, ev, today = todayStr()) {
     actualProfit: ok.every(r => r.actualProfit != null) && ok.length ? sum('actualProfit') : null,
     yesterday: daily.find(x => x.date === addDays(today, -1))?.orders ?? null,
   }
-  return { started, ended: (ev.to || OPEN_END) < today, d, margin: m * 100, apps, rows, total, daily, baseFrom: baseDates[0], baseTo: baseDates[baseDates.length - 1],
+  return { started, ended: (ev.to || OPEN_END) < today, d, margin: m * 100, apps, rows, total, daily, baseFrom: allBase[0], baseTo: allBase[allBase.length - 1], skipped,
     noBase: !ok.length }
 }

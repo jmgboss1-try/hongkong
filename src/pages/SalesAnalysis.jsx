@@ -21,7 +21,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { AstryxPage, Legacy, PageHeader, LedgerCard } from '../astryx/AstryxPage'
-import { PLATFORMS, EVENTS_DOC, OPEN_END, DEFAULT_MARGIN, DEFAULT_FEE_RATE, discountCost, discountLabel, isGoalEvent, goalMonths, addDays, daysBetween, dateRange, todayStr, monthsOf, dayValue, stats, loadSalesMonths } from '../lib/salesStats'
+import { PLATFORMS, EVENTS_DOC, OPEN_END, DEFAULT_MARGIN, DEFAULT_FEE_RATE, discountCost, discountLabel, isGoalEvent, goalMonths, addDays, daysBetween, dateRange, todayStr, monthsOf, dayValue, stats, loadSalesMonths, normalDates } from '../lib/salesStats'
 
 // 매출분석 — 배달앱별 하루 주문수·매출·객단가, 할인·이벤트 기간과 그 전 기간 비교
 //
@@ -91,11 +91,11 @@ function ChartTooltip({ active, payload, metric }) {
 
 // ── 효과 한눈에: '평소'(직전 같은 기간과 4주 같은 요일의 평균)보다 얼마나 더/덜 팔렸나 ──
 const avg2 = (a, b) => a == null ? b : b == null ? a : (a + b) / 2
-function effectOf(months, periods, ev) {
+function effectOf(months, periods, ev, events) {
   const targets = PLATFORMS.filter(p => !ev.platforms?.length || ev.platforms.includes(p.key))
   const others = PLATFORMS.filter(p => !targets.includes(p))
   const sumUp = list => list.reduce((acc, p) => {
-    const E = stats(months, periods.during, p.key), B = stats(months, periods.before, p.key), W = stats(months, periods.sameWeekday, p.key)
+    const E = stats(months, periods.during, p.key), B = stats(months, normalDates(events, periods.before, p.key, ev.id), p.key), W = stats(months, normalDates(events, periods.sameWeekday, p.key, ev.id), p.key)
     const base = avg2(B.salesPerDay, W.salesPerDay), baseOrd = avg2(B.ordersPerDay, W.ordersPerDay), baseDisc = avg2(B.discountPerDay, W.discountPerDay) ?? 0
     const row = { p, ev: E.salesPerDay, base, days: E.salesN,
       extra: E.salesPerDay != null && base != null ? (E.salesPerDay - base) * E.salesN : null,
@@ -113,8 +113,8 @@ function effectOf(months, periods, ev) {
   return { targets, t, o, pctT, pctO, has: t.baseDay > 0 && t.n > 0 }
 }
 
-function EventEffect({ months, periods, ev }) {
-  const R = effectOf(months, periods, ev)
+function EventEffect({ months, periods, ev, events }) {
+  const R = effectOf(months, periods, ev, events)
   const days = periods.during.length
   if (!R.has) return <Text color="secondary">비교할 매출 기록이 아직 부족해요. 이벤트 기간과 그 전 기간의 마감 매출(또는 배달앱 엑셀)이 있어야 계산돼요.</Text>
   const { t, pctT, pctO } = R
@@ -505,7 +505,7 @@ export default function SalesAnalysis() {
       {events.some(e => isGoalEvent(e)) && (
         <LedgerCard title="할인 목표">
           <Text type="supporting" color="secondary">건당 할인을 적은 할인 일정이에요. 할인 전 4주와 같은 이익을 내려면 하루 몇 건이 필요한지, 실제로 얼마나 받고 있는지</Text>
-          {events.filter(e => isGoalEvent(e)).map(ev => <GoalCard key={ev.id} months={months} ev={ev} loading={loading}/>)}
+          {events.filter(e => isGoalEvent(e)).map(ev => <GoalCard key={ev.id} months={months} ev={ev} events={events} loading={loading}/>)}
         </LedgerCard>
       )}
 
@@ -513,8 +513,11 @@ export default function SalesAnalysis() {
         <DiscountCalc loading={loading}
           onMakeEvent={(perOrder, margin) => { setForm({ ...emptyForm(), title:`건당 ${perOrder.toLocaleString('ko-KR')}원 할인`, kind:'discount', perOrder:String(perOrder), margin:String(margin), to: OPEN_END });
             setTimeout(() => document.getElementById('sales-events')?.scrollIntoView({ behavior:'smooth' }), 50) }}
-          base={PLATFORMS.map(p => ({ ...p, ...stats(months, rangeDates, p.key) }))}
-          baseLabel={`${shortDate(range.from)}~${shortDate(range.to)}`}
+          base={PLATFORMS.map(p => ({ ...p, ...stats(months, normalDates(events, rangeDates, p.key), p.key) }))}
+          baseLabel={(() => {
+            const cut = rangeDates.length - Math.min(...PLATFORMS.map(p => normalDates(events, rangeDates, p.key).length))
+            return `${shortDate(range.from)}~${shortDate(range.to)}${cut ? ` (할인·이벤트 있던 날은 빼고)` : ''}`
+          })()}
           cmp={cmpRange?.from && cmpRange?.to && cmpRange.from <= cmpRange.to ? PLATFORMS.map(p => ({ ...p, ...stats(months, dateRange(cmpRange.from, cmpRange.to), p.key) })) : null}
           cmpRange={cmpRange} setCmpRange={setCmpRange}/>
 
@@ -617,7 +620,7 @@ export default function SalesAnalysis() {
       {selEvent && (
         <LedgerCard title={`'${selEvent.title}' 효과`}>
           {!periods ? <Text color="secondary">아직 시작 전인 일정이에요</Text> : <>
-            {!loading && <EventEffect months={months} periods={periods} ev={selEvent}/>}
+            {!loading && <EventEffect months={months} periods={periods} ev={selEvent} events={events}/>}
             <HStack><Button size="sm" variant="ghost" label={showDetail ? '자세히 접기' : '자세히 보기 (숫자 표)'} onClick={()=>setShowDetail(v=>!v)}/></HStack>
             {showDetail && <>
               <Text type="supporting" color="secondary">

@@ -32,9 +32,9 @@ function verdict(g) {
     : { text:`목표 하루 ${one(t.need)}건 · 시작 뒤 평균 ${one(t.actual)}건, 하루 ${one(-gap)}건 모자라요`, color:T.red }
 }
 
-export function GoalCard({ months, ev, loading }) {
+export function GoalCard({ months, ev, events, loading }) {
   if (loading) return null
-  const g = { ...discountGoal(months, ev), startDate: ev.from }
+  const g = { ...discountGoal(months, ev, undefined, events), startDate: ev.from }
   const v = verdict(g)
   const chart = g.daily.map(x => ({ label: md(x.date), orders: x.orders }))
   const rows = [...g.rows, { key:'_t', label:'합계', base:g.total.base, need:g.total.need, actual:g.total.actual, last7:g.total.last7, total:true }]
@@ -88,7 +88,7 @@ export function GoalCard({ months, ev, loading }) {
           <Text weight="bold" color={g.total.actualProfit >= g.total.baseProfit ? 'primary' : 'accent'}>({g.total.actualProfit >= g.total.baseProfit ? '+' : '−'}{won(Math.abs(g.total.actualProfit - g.total.baseProfit))}원)</Text>
         </Text>
       )}
-      <Text type="supporting" color="secondary">목표 = 할인 전 4주({md(g.baseFrom)}~{md(g.baseTo)}) 하루 이익을 할인 뒤에도 내는 주문 수. 객단가는 할인 전 그대로 두고, 할인은 가게가 다 낸다고 봐요.</Text>
+      <Text type="supporting" color="secondary">목표 = 할인 전 4주({md(g.baseFrom)}~{md(g.baseTo)}{g.skipped ? `, 다른 할인·이벤트 날 ${g.skipped}일은 빼고 그만큼 앞의 날로 채움` : ''}) 하루 이익을 할인 뒤에도 내는 주문 수. 객단가는 할인 전 그대로 두고, 할인은 가게가 다 낸다고 봐요.</Text>
     </VStack>
   )
 }
@@ -103,7 +103,7 @@ export function GoalLine() {
       const evs = list.filter(e => isGoalEvent(e, today))
       if (!evs.length) { if (alive) setState({ events: [], months: {} }); return }
       const ids = [...new Set(evs.flatMap(e => goalMonths(e, today)))]
-      return loadSalesMonths(ids).then(months => { if (alive) setState({ events: evs, months }) })
+      return loadSalesMonths(ids).then(months => { if (alive) setState({ events: evs, all: list, months }) })
     }).catch(e => console.error(e))
     return () => { alive = false }
   }, [])
@@ -113,7 +113,7 @@ export function GoalLine() {
       <LedgerCard title="할인 목표" right={<Link to="/sales-analysis"><Text type="supporting" color="accent">매출분석에서 자세히</Text></Link>}>
         <List hasDividers edge="flush">
           {state.events.map(ev => {
-            const g = { ...discountGoal(state.months, ev), startDate: ev.from }
+            const g = { ...discountGoal(state.months, ev, undefined, state.all), startDate: ev.from }
             const v = verdict(g)
             return (
               <ListItem key={ev.id} align="start"
