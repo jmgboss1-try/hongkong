@@ -448,7 +448,7 @@ export default function ConsumptionAnalysis() {
       {loading ? <Text color="secondary">불러오는 중...</Text> : <>
 
       <LedgerCard title={`${mLabel(month)} 본사 대비`}>
-        {rows.length === 0 ? <Text color="secondary">이 달 구매 기록이 없어요. 아래 '오늘 발주 적기'에 산 개수를 적으면 본사로 샀을 때와 비교해 드려요.</Text> : (
+        {rows.length === 0 ? <Text color="secondary">이 달 구매 기록이 없어요. 아래 '입고 적기'에 산 개수를 적으면 본사로 샀을 때와 비교해 드려요.</Text> : (
           <Ledger
             rows={<>
               <LedgerRow label="본사로 샀다면" value={sumHq}/>
@@ -467,16 +467,16 @@ export default function ConsumptionAnalysis() {
         )}
       </LedgerCard>
 
-      <LedgerCard title="오늘 발주 적기">
+      <LedgerCard title="입고 적기 (입고일 기준)">
         {items.length === 0 ? <Text color="secondary">먼저 아래 '품목별 가격'에서 품목을 추가해 주세요.</Text> : (
           <Card variant="muted">
             <VStack gap={3}>
               <HStack gap={2} wrap="wrap" vAlign="end">
-                <DateInput label="날짜" value={form.date} onChange={v => patchForm({ date: v || '', vals: {} })}/>
+                <DateInput label="입고일" value={form.date} onChange={v => patchForm({ date: v || '', vals: {} })}/>
                 <Selector label="품목" value={form.itemId} onChange={v => patchForm({ itemId: v, kindId: itemOf(v)?.kinds[0]?.id || '', vals: {} })} options={items.map(i => ({ value: i.id, label: i.name }))}/>
                 {fItem?.kinds.length > 1 && <Selector label="분류" value={fKind?.id || ''} onChange={v => patchForm({ kindId: v, vals: {} })} options={kindOpts(fItem)}/>}
               </HStack>
-              <Text type="supporting" color="secondary">가격은 직전 시세가 미리 들어가 있어요. 바뀐 것만 고치고, 산 곳에 개수를 넣은 뒤 저장하면 시세와 산 것이 같이 남아요.</Text>
+              <Text type="supporting" color="secondary">날짜는 주문한 날이 아니라 물건이 들어온 입고일로 적어요. 가격은 직전 시세가 미리 들어가 있어요. 바뀐 것만 고치고, 산 곳에 개수를 넣은 뒤 저장하면 시세와 산 것이 같이 남아요.</Text>
               {fSources.map((x, xi) => {
                 const u = rowUnit(x), prevU = unitOf(x.prev), count = numOf(rv(x, 'count'))
                 const unitName = x.pack || '포장'
@@ -514,7 +514,7 @@ export default function ConsumptionAnalysis() {
 
       {items.length > 0 && (
         <LedgerCard title="시세 흐름">
-          {!chart ? <Text color="secondary">아직 적은 시세가 없어요. '오늘 발주 적기'로 적으면 여기에 품목마다 선으로 그려져요.</Text> : (
+          {!chart ? <Text color="secondary">아직 적은 시세가 없어요. '입고 적기'로 적으면 여기에 품목마다 선으로 그려져요.</Text> : (
             <VStack gap={2}>
               <HStack gap={1} wrap="wrap">
                 <Button size="sm" variant={!cItem ? 'primary' : 'secondary'} label="전체" onClick={() => setChartSel({ itemId: '', kindId: '' })}/>
@@ -551,7 +551,7 @@ export default function ConsumptionAnalysis() {
         </LedgerCard>
       )}
 
-      <LedgerCard title={`${mLabel(month)} 날짜별 기록`} right={
+      <LedgerCard title={`${mLabel(month)} 입고일별 기록`} right={
         <SegmentedControl label="기록 종류" size="sm" value={jTab} onChange={v => v && setJTab(v)}>
           <SegmentedControlItem value="buy" label={`산 것 ${rows.length}`}/>
           <SegmentedControlItem value="price" label={`시세 ${monthLogs.length}`}/>
@@ -575,7 +575,7 @@ export default function ConsumptionAnalysis() {
                     <ListItem key={r.b.id} label={<VStack gap={2}>
                       <Text weight="semibold">산 것 · {itemName(r.item)} <Text color="secondary">{r.item ? srcName(r.item, r.b.src) : ''}</Text></Text>
                       <HStack gap={2} wrap="wrap" vAlign="end">
-                        <DateInput label="날짜" value={buyEdit.date} onChange={v => setBuyEdit(x => ({ ...x, date: v || '' }))}/>
+                        <DateInput label="입고일" value={buyEdit.date} onChange={v => setBuyEdit(x => ({ ...x, date: v || '' }))}/>
                         {r.b.packs != null && <TextInput label={`${r.b.pack || '포장'} 개수`} inputMode="decimal" width={90} value={buyEdit.packs} onChange={v => setBuyEdit(x => ({ ...x, packs: qtyIn(v) }))}/>}
                         <TextInput label={`산 양 (${r.item?.unit || ''})`} inputMode="decimal" width={100} value={buyEdit.qty} onChange={v => setBuyEdit(x => ({ ...x, qty: qtyIn(v) }))}/>
                         <TextInput label="낸 금액" inputMode="numeric" width={120} value={moneyShow(buyEdit.amount)} onChange={v => setBuyEdit(x => ({ ...x, amount: moneyIn(v) }))}/>
@@ -604,7 +604,7 @@ export default function ConsumptionAnalysis() {
                       <ListItem key={l.id} label={<VStack gap={2}>
                         <Text weight="semibold">시세 · {itemName(it)} {it ? srcName(it, l.src) : ''}</Text>
                         <HStack gap={2} wrap="wrap" vAlign="end">
-                          <DateInput label="날짜" value={logEdit.date} onChange={v => setLogEdit(x => ({ ...x, date: v || '' }))}/>
+                          <DateInput label="입고일" value={logEdit.date} onChange={v => setLogEdit(x => ({ ...x, date: v || '' }))}/>
                           <TextInput label="가격" inputMode="numeric" width={130} value={moneyShow(logEdit.price)} onChange={v => setLogEdit(x => ({ ...x, price: moneyIn(v) }))}/>
                           <TextInput label={`수량 (${it?.unit || ''})`} inputMode="decimal" width={90} value={logEdit.qty} onChange={v => setLogEdit(x => ({ ...x, qty: qtyIn(v) }))}/>
                           <Button size="sm" variant="primary" label="저장" isDisabled={busy} onClick={() => saveLogEdit(l)}/>
@@ -749,7 +749,7 @@ export default function ConsumptionAnalysis() {
               </Card>
             ))}
             <HStack><Button label="+ 분류" onClick={() => setEdit(e => ({ ...e, kinds: [...e.kinds, blankKind()] }))}/></HStack>
-            <Text type="supporting" color="secondary">여기서 가격을 바꾸면 오늘 날짜의 시세로도 남아요. 날마다 바뀌는 시세는 위 '오늘 발주 적기'에서 적는 게 편해요.</Text>
+            <Text type="supporting" color="secondary">여기서 가격을 바꾸면 오늘 날짜의 시세로도 남아요. 날마다 바뀌는 시세는 위 '입고 적기'에서 적는 게 편해요.</Text>
             <HStack gap={2}>
               <Button variant="primary" label="저장" isDisabled={busy} onClick={saveEdit}/>
               <Button variant="ghost" label="취소" onClick={() => setEdit(null)}/>
