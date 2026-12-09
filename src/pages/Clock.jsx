@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { VStack } from '@astryxdesign/core/Layout'
+import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
@@ -10,7 +10,7 @@ import { db } from '../firebase'
 import { doc, getDoc, setDoc, deleteField, serverTimestamp } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
 import ClockAvatar from '../components/ClockAvatar'
-import ClockNotices from '../components/ClockNotices'
+import ClockNotices, { CertBadge } from '../components/ClockNotices'
 import { DEFAULT_RADIUS, ymOf, ddOf, hm, toDate, planFor, breakForShift, calcRecord, applyRecord, distanceM, getPosition } from '../lib/attendance'
 
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -146,11 +146,14 @@ export default function Clock() {
     <AstryxPage>
     <VStack hAlign="center" minHeight="100vh">
     <VStack padding={5} gap={5} width="100%" maxWidth={460}>
-      <VStack gap={0}>
-        <Text type="supporting" color="secondary">홍콩반점 중앙대점</Text>
-        <Heading level={1}>출퇴근</Heading>
-        <Text type="supporting" color="secondary" hasTabularNumbers>{now.getMonth()+1}월 {now.getDate()}일 ({DAYS_KR[now.getDay()]}){userData?.name ? ` · ${userData.name}` : ''}</Text>
-      </VStack>
+      <HStack gap={2} hAlign="between" vAlign="start">
+        <VStack gap={0}>
+          <Text type="supporting" color="secondary">홍콩반점 중앙대점</Text>
+          <Heading level={1}>출퇴근</Heading>
+          <Text type="supporting" color="secondary" hasTabularNumbers>{now.getMonth()+1}월 {now.getDate()}일 ({DAYS_KR[now.getDay()]}){userData?.name ? ` · ${userData.name}` : ''}</Text>
+        </VStack>
+        {staffOk && user?.uid && <CertBadge uid={user.uid} me={userData}/>}
+      </HStack>
       <Divider variant="strong"/>
       {children}
     </VStack>
