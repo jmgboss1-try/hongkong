@@ -146,6 +146,7 @@ service cloud.firestore {
     match /cashSettings/{id}     { allow read: if isMember(); }
     match /lossClaims/{id}       { allow read, write: if isMember(); }
     match /lossClaimPhotos/{id}  { allow read, write: if isMember(); }
+    match /lostFound/{id}        { allow read, write: if isMember(); }   // 분실물: 직원·매장·사장님 모두 적고 처리
     match /prepaid/{id}          { allow read, write: if isStore(); }
 
     // 매출: 매장계정은 읽고 씀, 투자자는 읽기만 (직원은 못 봄)

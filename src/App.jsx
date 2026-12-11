@@ -35,6 +35,7 @@ const ConsumptionAnalysis = lazyPage(() => import('./pages/ConsumptionAnalysis')
 const RevenueInput = lazyPage(() => import('./pages/RevenueInput'))
 const SubstituteBoard = lazyPage(() => import('./pages/SubstituteBoard'))
 const LossClaims = lazyPage(() => import('./pages/LossClaims'))
+const LostFound = lazyPage(() => import('./pages/LostFound'))
 const Checklist = lazyPage(() => import('./pages/Checklist'))
 const Prepaid = lazyPage(() => import('./pages/Prepaid'))
 const SalesAnalysis = lazyPage(() => import('./pages/SalesAnalysis'))
@@ -147,6 +148,7 @@ function AppRoutes() {
         <Route path="/revenue-input" element={<PrivateRoute storeOk storeOnly><RevenueInput /></PrivateRoute>} />
         <Route path="/substitute" element={<PrivateRoute storeOk><SubstituteBoard /></PrivateRoute>} />
         <Route path="/loss-claims" element={<PrivateRoute storeOk><LossClaims /></PrivateRoute>} />
+        <Route path="/lost-found" element={<PrivateRoute storeOk><LostFound /></PrivateRoute>} />
         <Route path="/checklist" element={<PrivateRoute storeOk><Checklist /></PrivateRoute>} />
         <Route path="/prepaid" element={<PrivateRoute storeOk><Prepaid /></PrivateRoute>} />
         <Route path="/sales-analysis" element={<PrivateRoute storeOk storeOnly><SalesAnalysis /></PrivateRoute>} />
