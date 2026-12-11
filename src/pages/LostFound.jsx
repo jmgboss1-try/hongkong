@@ -1,5 +1,5 @@
 // 분실물 (/lost-found): 손님이 두고 간 물건을 적고, 주인이 찾아가면 표시
-//  lostFound/{id} = { date, time, spot, spotText, item, memo, photos, by, byUid, at,
+//  lostFound/{id} = { date, time, spot, spotText, item, memo, keep, keepText, photos, by, byUid, at,
 //                     status:'kept'|'returned'|'disposed', doneDate, doneMemo, doneBy,
 //                     seen: { uid: {name, at} } }  ← 직원이 '확인했어요' (출퇴근 화면 알림이 이걸로 꺼짐)
 //  한 건이 문서 하나 (사진도 그 문서 안에, 2장까지)
@@ -37,6 +37,9 @@ const SPOTS = [
   ['그 밖', ['셀프바','키오스크','카운터','화장실','입구','기타']],
 ]
 const spotName = s => /^\d$/.test(s) ? `${s}번 테이블` : /^[AB]\d$/.test(s) ? `${s} 자리` : s
+// 보관 위치: 주인이 오면 바로 꺼내 줄 수 있게
+const KEEPS = ['카운터 서랍','카운터','주방','창고','기타']
+const keepName = r => r.keep === '기타' ? (r.keepText || '기타') : (r.keep || '')
 const ITEMS = ['휴대폰','지갑','카드','우산','이어폰','열쇠','안경','옷·모자','가방','기타']
 
 // 시간대: 영업 흐름에 맞춰
@@ -48,7 +51,7 @@ function partOf(t) {
 const STATUS = { kept: { label:'보관 중', badge:'warning' }, returned: { label:'주인 찾아감', badge:'success' }, disposed: { label:'처리함', badge:'neutral' } }
 const LONG_DAYS = 30   // 이만큼 지나면 '오래 보관' 표시
 
-const emptyForm = () => ({ date: todayStr(), time: nowTime(), spot: '', spotText: '', item: '', memo: '', photos: [] })
+const emptyForm = () => ({ date: todayStr(), time: nowTime(), spot: '', spotText: '', item: '', memo: '', keep: '', keepText: '', photos: [] })
 
 export default function LostFound() {
   const { user, userData, isOwner, isStore, isInvestor } = useAuth()
@@ -72,12 +75,14 @@ export default function LostFound() {
     if (!form.spot) return alert('어디서 주웠는지 골라 주세요')
     if (form.spot === '기타' && !form.spotText.trim()) return alert('위치를 적어 주세요')
     if (!form.item.trim()) return alert('어떤 물건인지 적어 주세요')
+    if (!form.keep) return alert('어디에 보관했는지 골라 주세요')
+    if (form.keep === '기타' && !form.keepText.trim()) return alert('보관한 곳을 적어 주세요')
     setSaving(true)
     try {
       const id = `${Date.now()}`
       await setDoc(doc(db, 'lostFound', id), {
         date: form.date || todayStr(), time: form.time || '', spot: form.spot, spotText: form.spot === '기타' ? form.spotText.trim() : '',
-        item: form.item.trim(), memo: form.memo.trim(), photos: form.photos || [],
+        item: form.item.trim(), memo: form.memo.trim(), keep: form.keep, keepText: form.keep === '기타' ? form.keepText.trim() : '', photos: form.photos || [],
         by: isStore ? '매장' : (userData?.name || ''), byUid: user?.uid || '', at: new Date().toISOString(), status: 'kept',
         seen: isStaff ? { [user.uid]: { name: userData?.name || '', at: new Date().toISOString() } } : {},
       })
@@ -146,7 +151,15 @@ export default function LostFound() {
                 {ITEMS.map(x => <Button key={x} size="sm" variant={form.item === x ? 'primary' : 'secondary'} label={x} onClick={() => set({ item: x === '기타' ? '' : x })}/>)}
               </HStack>
               <TextInput label="물건 이름" placeholder="예: 검은색 아이폰, 갈색 반지갑" value={form.item} onChange={v => set({ item: v })}/>
-              <TextInput label="특징·보관 위치 (선택)" placeholder="예: 카드 2장 들어 있음, 카운터 서랍에 보관" value={form.memo} onChange={v => set({ memo: v })}/>
+              <TextInput label="특징 (선택)" placeholder="예: 카드 2장 들어 있음" value={form.memo} onChange={v => set({ memo: v })}/>
+            </VStack>
+
+            <VStack gap={2}>
+              <Text type="supporting" weight="bold">어디에 보관했나요</Text>
+              <HStack gap={2} wrap="wrap">
+                {KEEPS.map(k => <Button key={k} size="sm" variant={form.keep === k ? 'primary' : 'secondary'} label={k} onClick={() => set({ keep: form.keep === k ? '' : k })}/>)}
+              </HStack>
+              {form.keep === '기타' && <TextInput label="보관한 곳" placeholder="예: 사장님 사무실 선반" value={form.keepText} onChange={v => set({ keepText: v })}/>}
             </VStack>
 
             <PhotoField images={form.photos} onChange={v => set({ photos: v })} max={2}/>
@@ -181,6 +194,7 @@ export default function LostFound() {
                         {dateLabel(r.date)} {r.time}{st === 'kept' ? ` · 보관 ${daysSince(r.date)}일째` : ''}{r.by ? ` · 적은 사람 ${r.by}` : ''}
                       </Text>
                       {r.memo && <Text type="supporting">{r.memo}</Text>}
+                      {st === 'kept' && keepName(r) && <Text type="supporting" weight="bold">보관: {keepName(r)}</Text>}
                       {st === 'kept' && <Text type="supporting" color="secondary">{seenNames.length ? `확인한 직원 ${seenNames.length}명: ${seenNames.join(', ')}` : '아직 확인한 직원이 없어요'}</Text>}
                       {st !== 'kept' && <Text type="supporting" color="secondary">{dateLabel(r.doneDate)} {STATUS[st].label}{r.doneMemo ? ` · ${r.doneMemo}` : ''}{r.doneBy ? ` (${r.doneBy})` : ''}</Text>}
                       <PhotoThumbs images={r.photos} label={`${r.item} 사진`}/>

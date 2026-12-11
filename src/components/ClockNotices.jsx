@@ -53,12 +53,14 @@ async function lostNotices(uid, me) {
     .sort((a, b) => `${a.date} ${a.time}` < `${b.date} ${b.time}` ? -1 : 1)
     .map(r => {
       const d = new Date(`${r.date}T00:00:00`)
+      const keep = r.keep === '기타' ? (r.keepText || '기타') : (r.keep || '')
       const where_ = r.spot === '기타' ? (r.spotText || '기타') : spotName(r.spot)
       return {
         id: 'lost' + r.id, lostId: r.id, status: 'warning',
         title: `분실물: ${r.item} (${where_})`,
         description: <VStack gap={1}>
           <Text type="supporting">{d.getMonth() + 1}/{d.getDate()} {r.time}{r.by ? ` · ${r.by} 님이 적음` : ''}</Text>
+          {keep && <Text type="supporting" weight="bold">보관: {keep}</Text>}
           {r.memo && <Text type="supporting">{r.memo}</Text>}
           <Text type="supporting">주인이 찾으러 오면 돌려주고 분실물 탭에서 '주인 찾아감'을 눌러 주세요.</Text>
           <PhotoThumbs images={r.photos} label={`${r.item} 사진`}/>
