@@ -1,6 +1,7 @@
 // 분실물 (/lost-found): 손님이 두고 간 물건을 적고, 주인이 찾아가면 표시
 //  lostFound/{id} = { date, time, spot, spotText, item, memo, photos, by, byUid, at,
-//                     status:'kept'|'returned'|'disposed', doneDate, doneMemo, doneBy }
+//                     status:'kept'|'returned'|'disposed', doneDate, doneMemo, doneBy,
+//                     seen: { uid: {name, at} } }  ← 직원이 '확인했어요' (출퇴근 화면 알림이 이걸로 꺼짐)
 //  한 건이 문서 하나 (사진도 그 문서 안에, 2장까지)
 import { useEffect, useState } from 'react'
 import { db } from '../firebase'
@@ -50,7 +51,8 @@ const LONG_DAYS = 30   // 이만큼 지나면 '오래 보관' 표시
 const emptyForm = () => ({ date: todayStr(), time: nowTime(), spot: '', spotText: '', item: '', memo: '', photos: [] })
 
 export default function LostFound() {
-  const { user, userData, isOwner, isStore } = useAuth()
+  const { user, userData, isOwner, isStore, isInvestor } = useAuth()
+  const isStaff = !!user && !isOwner && !isStore && !isInvestor
   const [list, setList] = useState(null)
   const [err, setErr] = useState('')
   const [form, setForm] = useState(emptyForm)
@@ -77,6 +79,7 @@ export default function LostFound() {
         date: form.date || todayStr(), time: form.time || '', spot: form.spot, spotText: form.spot === '기타' ? form.spotText.trim() : '',
         item: form.item.trim(), memo: form.memo.trim(), photos: form.photos || [],
         by: isStore ? '매장' : (userData?.name || ''), byUid: user?.uid || '', at: new Date().toISOString(), status: 'kept',
+        seen: isStaff ? { [user.uid]: { name: userData?.name || '', at: new Date().toISOString() } } : {},
       })
       setForm(emptyForm()); setTab('kept'); await load()
     } catch (e) { console.error(e); alert('저장하지 못했어요: ' + (e.code || e.message)) }
@@ -88,6 +91,10 @@ export default function LostFound() {
       await updateDoc(doc(db, 'lostFound', done.id), { status: done.status, doneDate: todayStr(), doneMemo: done.memo.trim(), doneBy: isStore ? '매장' : (userData?.name || '') })
       setDone(null); await load()
     } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
+  }
+  async function see(r) {
+    try { await updateDoc(doc(db, 'lostFound', r.id), { [`seen.${user.uid}`]: { name: userData?.name || '', at: new Date().toISOString() } }); await load() }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
   }
   async function undo(id) {
     try { await updateDoc(doc(db, 'lostFound', id), { status: 'kept', doneDate: '', doneMemo: '', doneBy: '' }); await load() }
@@ -158,6 +165,8 @@ export default function LostFound() {
             <List hasDividers edge="flush">
               {shown.map(r => {
                 const st = r.status || 'kept', old = st === 'kept' && daysSince(r.date) >= LONG_DAYS
+                const seenNames = Object.values(r.seen || {}).map(x => x.name).filter(Boolean)
+                const needSee = isStaff && st === 'kept' && !r.seen?.[user.uid]
                 return (
                   <ListItem key={r.id} align="start"
                     label={<HStack gap={2} vAlign="center" wrap="wrap">
@@ -172,6 +181,7 @@ export default function LostFound() {
                         {dateLabel(r.date)} {r.time}{st === 'kept' ? ` · 보관 ${daysSince(r.date)}일째` : ''}{r.by ? ` · 적은 사람 ${r.by}` : ''}
                       </Text>
                       {r.memo && <Text type="supporting">{r.memo}</Text>}
+                      {st === 'kept' && <Text type="supporting" color="secondary">{seenNames.length ? `확인한 직원 ${seenNames.length}명: ${seenNames.join(', ')}` : '아직 확인한 직원이 없어요'}</Text>}
                       {st !== 'kept' && <Text type="supporting" color="secondary">{dateLabel(r.doneDate)} {STATUS[st].label}{r.doneMemo ? ` · ${r.doneMemo}` : ''}{r.doneBy ? ` (${r.doneBy})` : ''}</Text>}
                       <PhotoThumbs images={r.photos} label={`${r.item} 사진`}/>
                       {done?.id === r.id && (
@@ -189,8 +199,9 @@ export default function LostFound() {
                       )}
                     </VStack>}
                     endContent={<HStack gap={1} wrap="wrap" hAlign="end">
+                      {needSee && <Button size="sm" variant="primary" label="확인했어요" onClick={() => see(r)}/>}
                       {st === 'kept' && done?.id !== r.id && <>
-                        <Button size="sm" variant="primary" label="주인 찾아감" onClick={() => setDone({ id: r.id, status: 'returned', memo: '' })}/>
+                         <Button size="sm" variant={needSee ? 'secondary' : 'primary'} label="주인 찾아감" onClick={() => setDone({ id: r.id, status: 'returned', memo: '' })}/>
                         <Button size="sm" label="처리함" onClick={() => setDone({ id: r.id, status: 'disposed', memo: '' })}/>
                       </>}
                       {st !== 'kept' && <Button size="sm" variant="ghost" label="되돌리기" onClick={() => undo(r.id)}/>}

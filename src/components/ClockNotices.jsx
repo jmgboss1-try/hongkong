@@ -1,7 +1,8 @@
-// 출퇴근 화면 알림 (태그한 직원 본인에게): 어제 부스트 달성 소식, 확정됐는데 아직 확인 안 한 급여
+// 출퇴근 화면 알림 (태그한 직원 본인에게): 보관 중인 분실물 (확인 누를 때까지), 어제 부스트 달성 소식,
+//  확정됐는데 아직 확인 안 한 급여
 //  보건증은 오른쪽 위 작은 빨간 상자 (CertBadge, 끝나기 30일 전부터)
 //  근태·퇴근 안 찍은 날·다음 근무는 사장님 뜻으로 안 보여 줌 (2026-12)
-//  아무것도 쓰지 않고 읽기만 함. 아바타 탭 미리보기에서도 같은 걸 씀 (사장님은 모두 읽을 수 있음)
+//  쓰는 건 분실물 '확인했어요' 하나뿐 (lostFound/{id}.seen.<uid>). 아바타 탭 미리보기에서는 버튼이 꺼져 있음
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { VStack } from '@astryxdesign/core/Layout'
@@ -9,10 +10,12 @@ import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Badge } from '@astryxdesign/core/Badge'
 import { db } from '../firebase'
-import { doc, getDoc } from 'firebase/firestore'
+import { doc, getDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore'
 import { loadMyPayslip, loadMyPrivate } from '../lib/privateInfo'
 import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST } from '../lib/boost'
 import { certStatus } from '../lib/healthCert'
+import { PhotoThumbs } from '../astryx/PhotoField'
+import { Text } from '@astryxdesign/core/Text'
 
 const pad = n => String(n).padStart(2, '0')
 const ymOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
@@ -40,8 +43,33 @@ async function boostYesterday(uid, now) {
     : { id: 'boost', status: 'success', title: `${when} 목표 매출을 달성해서 부스트 시급을 받은 사람이 ${people.length}명 있어요!`, description: '오늘은 우리 차례! 오늘도 화이팅!' }
 }
 
-async function buildNotices({ uid, now = new Date() }) {
+// 분실물: 보관 중이고 내가 아직 확인 안 한 것 (내가 적은 것, 입사 전 것은 빼고). 확인할 때까지 매번 보여 줌
+const spotName = s => /^\d$/.test(s) ? `${s}번 테이블` : /^[AB]\d$/.test(s) ? `${s} 자리` : s
+async function lostNotices(uid, me) {
+  const s = await getDocs(query(collection(db, 'lostFound'), where('status', '==', 'kept')))
+  const join = me?.joinDate || ''
+  return s.docs.map(d => ({ id: d.id, ...d.data() }))
+    .filter(r => r.byUid !== uid && !r.seen?.[uid] && (r.date || '') >= join)
+    .sort((a, b) => `${a.date} ${a.time}` < `${b.date} ${b.time}` ? -1 : 1)
+    .map(r => {
+      const d = new Date(`${r.date}T00:00:00`)
+      const where_ = r.spot === '기타' ? (r.spotText || '기타') : spotName(r.spot)
+      return {
+        id: 'lost' + r.id, lostId: r.id, status: 'warning',
+        title: `분실물: ${r.item} (${where_})`,
+        description: <VStack gap={1}>
+          <Text type="supporting">{d.getMonth() + 1}/{d.getDate()} {r.time}{r.by ? ` · ${r.by} 님이 적음` : ''}</Text>
+          {r.memo && <Text type="supporting">{r.memo}</Text>}
+          <Text type="supporting">주인이 찾으러 오면 돌려주고 분실물 탭에서 '주인 찾아감'을 눌러 주세요.</Text>
+          <PhotoThumbs images={r.photos} label={`${r.item} 사진`}/>
+        </VStack>,
+      }
+    })
+}
+
+async function buildNotices({ uid, me, now = new Date() }) {
   const out = []
+  out.push(...await lostNotices(uid, me).catch(e => { console.warn('분실물 알림을 못 읽었어요', e); return [] }))
   const cheer = await boostYesterday(uid, now).catch(() => null)
   if (cheer) out.push(cheer)
   const ym = ymOf(now), prev = ymOf(new Date(now.getFullYear(), now.getMonth() - 1, 1))
@@ -59,18 +87,28 @@ async function buildNotices({ uid, now = new Date() }) {
 export default function ClockNotices({ uid, me, kind, preview }) {
   const nav = useNavigate()
   const [list, setList] = useState(null)
+  const [busy, setBusy] = useState('')
   useEffect(() => {
     if (!uid || !me) return
     let off = false
-    buildNotices({ uid }).then(l => { if (!off) setList(l) }).catch(e => console.warn('알림을 못 만들었어요', e))
+    buildNotices({ uid, me }).then(l => { if (!off) setList(l) }).catch(e => console.warn('알림을 못 만들었어요', e))
     return () => { off = true }
   }, [uid, kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  async function seeLost(n) {
+    setBusy(n.id)
+    try {
+      await updateDoc(doc(db, 'lostFound', n.lostId), { [`seen.${uid}`]: { name: me?.name || '', at: new Date().toISOString() } })
+      setList(l => l.filter(x => x.id !== n.id))
+    } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
+    setBusy('')
+  }
   if (!list?.length) return null
   return (
     <VStack gap={2}>
       {list.map(n => (
         <Banner key={n.id} status={n.status} title={n.title} description={n.description}
-          endContent={n.go ? <Button size="sm" label={n.goLabel} isDisabled={!!preview} onClick={() => nav(n.go)}/> : undefined}/>
+          endContent={n.lostId ? <Button size="sm" variant="primary" label={busy === n.id ? '저장 중...' : '확인했어요'} isDisabled={!!preview || !!busy} onClick={() => seeLost(n)}/>
+            : n.go ? <Button size="sm" label={n.goLabel} isDisabled={!!preview} onClick={() => nav(n.go)}/> : undefined}/>
       ))}
     </VStack>
   )
