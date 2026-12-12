@@ -42,7 +42,7 @@ export default function BoostSummary({ month, staff, onPaid }) {
   const paid = data.m.paid || {}
   const rows = people.map(p => {
     const r = res.byUid[p.uid] || { wage: 0, extra: 0, points: 0, items: [] }, pd = paid[p.uid] || {}
-    return { id: p.uid, name: p.name, n: r.items.length, wage: r.wage, extra: r.extra, wagePaid: pd.wage || 0 }
+    return { id: p.uid, name: p.name, n: r.items.length, wage: r.wage, base: r.base || 0, extra: r.extra, wagePaid: pd.wage || 0 }
   }).filter(r => r.n > 0 || r.wagePaid)
   if (!rows.length) return null
   const notYet = rows.reduce((a, r) => a + Math.max(0, r.wage - r.wagePaid), 0)
@@ -63,7 +63,7 @@ export default function BoostSummary({ month, staff, onPaid }) {
       <Table data={rows} idKey="id" density="compact" columns={[
         { key: 'name', header: '이름', renderCell: r => <Text weight="semibold">{r.name}</Text> },
         { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.n}번</Text> },
-        { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.wage)}</Text>{r.extra > 0 && <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.extra)}</Text>}</VStack> },
+        { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.wage)}</Text><Text type="supporting" color="secondary" hasTabularNumbers>조건 시급 {won(r.base)}{r.extra > 0 ? ` + 개근·근속 ${won(r.extra)}` : ''}</Text></VStack> },
         { key: 'paid', header: '상여에 넣음', renderCell: r => <Text hasTabularNumbers color={r.wagePaid >= r.wage ? 'primary' : 'accent'}>{won(r.wagePaid)}{r.wage > r.wagePaid ? ` (남은 ${won(r.wage - r.wagePaid)})` : ''}</Text> },
       ]}/>
       <HStack><Text type="supporting" color="secondary">

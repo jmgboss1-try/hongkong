@@ -182,6 +182,8 @@ export default function Boost() {
     return { uid, n: u.items.length, half: u.items.filter(it => it.half).length, byRule }
   }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
   const rewardText = x => `+${won(x.wage)}`
+  // 조건 시급(시간당 + 금액) 몫과 개근·근속 % 몫을 나눠 보여 줌
+  const splitText = x => x.extra > 0 ? `+${won(x.wage)} (조건 시급 ${won(x.base)} + 개근·근속 ${won(x.extra)})` : `+${won(x.wage)} (조건 시급 ${won(x.base)})`
   const tabs = [['guide', '가이드'], ...(isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['calc', '계산기'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트'], ['calc', '계산기']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트'], ['calc', '계산기']])]
   // 처음 보이는 탭: 사장님이 설정에서 고름 (기본 가이드). 그 역할에 없는 탭이면 가이드
   const first = tabs.some(t => t[0] === cfg.firstTab) ? cfg.firstTab : 'guide'
@@ -263,7 +265,7 @@ export default function Boost() {
                     <ProgressBar label={`${r.name || SLOT_LABEL[r.slot]} 진행`} isLabelHidden value={Math.min(sales, +r.threshold)} max={+r.threshold} variant={hit ? 'success' : 'accent'}/>
                     <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[r.slot]} {won(sales)} / 목표 {won(r.threshold)}{!hit && sales > 0 ? ` · ${won(+r.threshold - sales)} 남음` : ''}</Text>
                     {hit && (() => { const ps = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people || []; return ps.length ? <Text type="supporting" hasTabularNumbers>받는 사람: {ps.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : null })()}
-                    {mine && !isOwner && !isStore && <Text type="supporting" weight="semibold" color="accent">나도 받아요: {rewardText(mine)}{mine.half ? ` (${mine.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%)` : ''}</Text>}
+                    {mine && !isOwner && !isStore && <Text type="supporting" weight="semibold" color="accent">나도 받아요: {splitText(mine)} · 일한 시간 {hoursLabel(mine.mins)} × 시급 +{(+r.amount).toLocaleString('ko-KR')}원{mine.half ? ` (${mine.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%)` : ''}</Text>}
                   </VStack>
                 )
               })}
@@ -282,8 +284,10 @@ export default function Boost() {
       {tab === 'mine' && (
         <LedgerCard title={`${mLabel(month)} 내 부스트`}>
           <Ledger rows={<>
-            <LedgerRow label="시급 부스트" value={me.wage} text={won(me.wage)}/>
-          </>}/>
+            <LedgerRow label="조건 시급 (시간당 + 금액)" value={me.base || 0} text={won(me.base || 0)}/>
+            {(me.extra || 0) > 0 && <LedgerRow label="개근·근속 추가 %" value={me.extra} text={won(me.extra)}/>}
+            {me.adj ? <LedgerRow label="사장님이 고친 금액" value={me.adj} text={`${me.adj > 0 ? '+' : ''}${won(me.adj)}`}/> : null}
+          </>} total={<LedgerRow label="시급 부스트 합계" value={me.wage} text={won(me.wage)} strong/>}/>
           {me.items.length === 0 && !(me.adjItems || []).length ? <Text color="secondary">이 달에 받은 부스트가 없어요.</Text> : (
             <List hasDividers edge="flush">
               {[...me.items].sort((a, b) => a.dd < b.dd ? 1 : -1).map((x, i) => (
@@ -332,10 +336,10 @@ export default function Boost() {
               <ListItem key={b.uid}
                 label={<Text weight={b.uid === user.uid ? 'bold' : 'semibold'} color={b.uid === user.uid ? 'accent' : 'primary'}>{i + 1}. {nameOf(b.uid)}{b.uid === user.uid ? ' (나)' : ''}</Text>}
                 description={<HStack gap={1} wrap="wrap">{Object.entries(b.byRule).map(([name, n]) => <Badge key={name} variant="success" label={`${name} ${n}번`}/>)}{b.half > 0 && <Badge variant="warning" label={`지각·조퇴로 절반 ${b.half}번`}/>}{extraOfUid(b.uid).total > 0 && <Badge variant="info" label={`추가 +${extraOfUid(b.uid).total}%`}/>}</HStack>}
-                endContent={<Text weight="bold" hasTabularNumbers>{b.n}번</Text>}/>
+                endContent={<VStack gap={0} hAlign="end"><Text weight="bold" hasTabularNumbers>{b.n}번</Text><Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>조건 시급 +{won(res.byUid[b.uid]?.base || 0)}</Text>{(isOwner || b.uid === user.uid) && (res.byUid[b.uid]?.extra || 0) > 0 && <Text type="supporting" color="secondary" hasTabularNumbers>개근·근속 +{won(res.byUid[b.uid].extra)}</Text>}</VStack>}/>
             ))}
           </List>
-          <Text type="supporting" color="secondary">누가 몇 번 받았는지 보여요. 각자 받은 금액은 매장 포스의 부스트 화면에서 볼 수 있어요.</Text>
+          <Text type="supporting" color="secondary">누가 몇 번 받았는지와 조건 시급(일한 시간 × 시급 + 금액)으로 더 받은 돈이 보여요. 개근·근속 % 몫은 본인과 사장님만 봐요.</Text>
         </LedgerCard>
       )}
 
@@ -355,7 +359,7 @@ export default function Boost() {
                     ? (x.people.length ? <Text type="supporting" hasTabularNumbers>{x.people.map(p => `${nameOf(p.uid)} ${rewardText(p)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>)
                     : <VStack gap={0}>
                         {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half && !isStore ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
-                        {(() => { const p = x.people.find(q => q.uid === user.uid); return p ? <Text type="supporting" weight="semibold" color="accent">나: {rewardText(p)}{p.half ? ` (${cfg.penaltyPct}%)` : ''}</Text> : null })()}
+                        {(() => { const p = x.people.find(q => q.uid === user.uid); return p ? <Text type="supporting" weight="semibold" color="accent">나: {splitText(p)}{p.half ? ` (${cfg.penaltyPct}%)` : ''}</Text> : null })()}
                       </VStack>}
                 </VStack>
               ))}
@@ -370,7 +374,7 @@ export default function Boost() {
             { key: 'name', header: '이름', renderCell: r => <HStack gap={1} vAlign="center"><Text weight="semibold">{r.name}</Text>{(cfg.exclude || []).includes(r.id) && <Badge variant="neutral" label="부스트 제외"/>}</HStack> },
             { key: 'ex', header: '추가', renderCell: r => { const e = extraOfUid(r.id), w = withWage.find(u => u.uid === r.id)?.baseWage || 0; return <VStack gap={0}><Text weight="semibold" hasTabularNumbers>+{e.total}%{e.total > 0 && w > 0 ? ` (시간당 +${Math.round(w * e.total / 100).toLocaleString('ko-KR')}원)` : ''}</Text><Text type="supporting" color="secondary" hasTabularNumbers>개근 {e.streak}달 · 근속 {e.tenureM}개월</Text></VStack> } },
             { key: 'n', header: '받은 횟수', renderCell: r => <Text hasTabularNumbers>{r.r.items.length}번{r.r.items.some(x => x.half) ? ` (절반 ${r.r.items.filter(x => x.half).length})` : ''}</Text> },
-            { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.r.extra > 0 ? <Text type="supporting" color="secondary" hasTabularNumbers>그중 개근·근속 {won(r.r.extra)}</Text> : null}{r.r.adj ? <Text type="supporting" color="accent" hasTabularNumbers>사장님 조정 {r.r.adj > 0 ? '+' : ''}{won(r.r.adj)}</Text> : null}{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
+            { key: 'wage', header: '시급 부스트', renderCell: r => <VStack gap={0}><Text hasTabularNumbers>{won(r.r.wage)}</Text>{r.r.items.length > 0 ? <Text type="supporting" color="secondary" hasTabularNumbers>조건 시급 {won(r.r.base || 0)}{r.r.extra > 0 ? ` + 개근·근속 ${won(r.r.extra)}` : ''}</Text> : null}{r.r.adj ? <Text type="supporting" color="accent" hasTabularNumbers>사장님 조정 {r.r.adj > 0 ? '+' : ''}{won(r.r.adj)}</Text> : null}{r.p.wage ? <Text type="supporting" color="secondary" hasTabularNumbers>상여에 넣음 {won(r.p.wage)}</Text> : null}</VStack> },
           ]}/>
           <HStack gap={2} wrap="wrap">
             <Button variant="primary" label="시급 부스트를 상여에 넣기" isDisabled={busy} onClick={payWage}/>
