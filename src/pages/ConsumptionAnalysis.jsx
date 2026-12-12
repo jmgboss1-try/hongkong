@@ -281,7 +281,11 @@ export default function ConsumptionAnalysis() {
     if (!e.date) return alert('날짜를 넣어 주세요')
     if (e.date > maxDateStr()) return alert(`입고일은 ${MAX_AHEAD}일 뒤까지만 적을 수 있어요`)
     if (!(qty > 0) || !(amount > 0)) return alert('양과 금액을 넣어 주세요')
-    const nb = { ...b, date: e.date, qty, amount, ...(numOf(e.packs) > 0 ? { packs: numOf(e.packs) } : {}) }
+    const item = itemOf(e.itemId)
+    if (!item || !kindOfSrc(item, e.src)) return alert('품목과 구매처를 골라 주세요')
+    const nb = { ...b, date: e.date, itemId: e.itemId, src: e.src, qty, amount, ...(numOf(e.packs) > 0 ? { packs: numOf(e.packs) } : {}) }
+    // 구매처를 바꾸면 그 구매처의 포장 이름으로
+    if (e.src !== b.src) { const p = at(item, e.src, e.date)?.pack; if (p) nb.pack = p; else delete nb.pack }
     const ym = e.date.slice(0, 7)
     setBusy(true)
     try {
@@ -438,6 +442,16 @@ export default function ConsumptionAnalysis() {
   }
 
   const unitWon = (u, unit) => u == null ? '—' : `${Math.round(u).toLocaleString('ko-KR')}원/${unit}`
+  // 품목의 모든 구매처 (분류별 본사 + 직접 사는 곳)
+  const srcOpts = it => (it?.kinds || []).flatMap(k => [{ value: `hq:${k.id}`, label: srcName(it, `hq:${k.id}`) }, ...k.offers.map(o => ({ value: o.id, label: srcName(it, o.id) }))])
+  // 본사 대비에서 빠진 이유
+  function noHqReason(r) {
+    if (!r.item) return '품목이 지워졌어요'
+    if (!kindOfSrc(r.item, r.b.src)) return '구매처가 지워졌어요'
+    const later = logs.some(l => l.itemId === r.item.id && isHq(l.src) && l.date > r.b.date)
+    return later ? `${dayLabel(r.b.date)}까지 적힌 본사 가격이 없어요 (그 뒤에 적은 가격만 있어요)` : '이 품목에 본사 가격이 없어요'
+  }
+  const editBuy = b => setBuyEdit({ id: b.id, date: b.date, itemId: b.itemId, src: b.src, packs: b.packs != null ? String(b.packs) : '', qty: String(b.qty), amount: String(b.amount) })
   const kindOpts = it => (it?.kinds || []).map(k => ({ value: k.id, label: kindLabel(k) }))
   const itemName = it => it?.name || '지운 품목'
   // 포장 표시: '박스(9kg)' / 포장 이름이 없으면 '9kg'
@@ -458,10 +472,26 @@ export default function ConsumptionAnalysis() {
               <LedgerRow label="본사로 샀다면" value={sumHq}/>
               <LedgerRow label="실제로 낸 돈" value={sumPaid} minus/>
               {sumMissed > 0 && <LedgerRow sub label="본사에서 사서 더 낸 돈" note="가장 싼 곳 기준" value={sumMissed} tone="bad"/>}
-              {noHq > 0 && <LedgerRow sub label={`본사 가격이 없어 빠진 기록 ${noHq}건`} text=""/>}
+              {noHq > 0 && <LedgerRow sub label={`본사 가격이 없어 빠진 기록 ${noHq}건`} note="아래에 있어요" text=""/>}
             </>}
             total={<LedgerRow strong label={sumGain >= 0 ? '내가 더 가져간 돈' : '본사보다 더 낸 돈'} text={signWon(sumGain)} tone={sumGain < 0 ? 'bad' : undefined}/>}
           />
+        )}
+        {noHq > 0 && (
+          <Card variant="muted">
+            <VStack gap={2}>
+              <Text weight="bold">본사 대비에서 빠진 기록 {noHq}건</Text>
+              <Text type="supporting" color="secondary">본사 가격과 비교할 수 없어서 위 합계에 들어가지 않았어요. 구매처를 바꾸거나, 품목별 가격에서 본사 가격을 적으면 들어가요.</Text>
+              <List hasDividers edge="flush">
+                {rows.filter(r => r.hqCost == null).map(r => (
+                  <ListItem key={r.b.id}
+                    label={<Text weight="semibold" hasTabularNumbers>{dayLabel(r.b.date)} · {itemName(r.item)} <Text color="secondary">{r.item ? srcName(r.item, r.b.src) : ''}</Text> · {won(r.amount)}</Text>}
+                    description={<Text type="supporting" color="secondary">{noHqReason(r)}</Text>}
+                    endContent={<Button size="sm" variant="ghost" label="수정" isDisabled={busy} onClick={() => { setJTab('buy'); editBuy(r.b); setTimeout(() => document.getElementById(`buy-${r.b.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50) }}/>}/>
+                ))}
+              </List>
+            </VStack>
+          </Card>
         )}
         {planTotal > 0 && <Text type="supporting" color="secondary">한 달 사용량을 적은 분류를 모두 가장 싼 곳에서 사면 한 달에 약 {won(planTotal)} (1년 약 {won(planTotal * 12)}) 아낄 수 있어요.</Text>}
         {Object.keys(history).length > 0 && (
@@ -577,7 +607,12 @@ export default function ConsumptionAnalysis() {
                 <List hasDividers edge="flush">
                   {dayBuys.map(r => buyEdit?.id === r.b.id ? (
                     <ListItem key={r.b.id} label={<VStack gap={2}>
-                      <Text weight="semibold">산 것 · {itemName(r.item)} <Text color="secondary">{r.item ? srcName(r.item, r.b.src) : ''}</Text></Text>
+                      <span id={`buy-${r.b.id}`}/>
+                      <Text weight="semibold">산 것 고치기</Text>
+                      <HStack gap={2} wrap="wrap" vAlign="end">
+                        <Selector label="품목" value={buyEdit.itemId || ''} onChange={v => v && setBuyEdit(x => ({ ...x, itemId: v, src: srcOpts(itemOf(v))[0]?.value || '' }))} options={items.map(i => ({ value: i.id, label: i.name }))}/>
+                        <Selector label="구매처" value={buyEdit.src || ''} onChange={v => v && setBuyEdit(x => ({ ...x, src: v }))} options={srcOpts(itemOf(buyEdit.itemId))}/>
+                      </HStack>
                       <HStack gap={2} wrap="wrap" vAlign="end">
                         <DateInput label="입고일" value={buyEdit.date} onChange={v => setBuyEdit(x => ({ ...x, date: v || '' }))}/>
                         {r.b.packs != null && <TextInput label={`${r.b.pack || '포장'} 개수`} inputMode="decimal" width={90} value={buyEdit.packs} onChange={v => setBuyEdit(x => ({ ...x, packs: qtyIn(v) }))}/>}
@@ -594,7 +629,7 @@ export default function ConsumptionAnalysis() {
                       endContent={<HStack gap={1} vAlign="center" wrap="wrap">
                         {!isHq(r.b.src) && r.gain != null && <Badge variant={r.gain >= 0 ? 'success' : 'error'} label={signWon(r.gain)}/>}
                         {r.missed > 0 && <Badge variant="warning" label={`${won(r.missed)} 더 냄`}/>}
-                        <Button size="sm" variant="ghost" label="수정" isDisabled={busy} onClick={() => setBuyEdit({ id: r.b.id, date: r.b.date, packs: r.b.packs != null ? String(r.b.packs) : '', qty: String(r.b.qty), amount: String(r.b.amount) })}/>
+                        <Button size="sm" variant="ghost" label="수정" isDisabled={busy} onClick={() => editBuy(r.b)}/>
                         <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeBuy(r.b.id)}/>
                       </HStack>}/>
                   ))}
