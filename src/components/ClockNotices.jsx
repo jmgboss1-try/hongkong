@@ -15,6 +15,7 @@ import { loadMyPayslip, loadMyPrivate } from '../lib/privateInfo'
 import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST } from '../lib/boost'
 import { certStatus } from '../lib/healthCert'
 import { PhotoThumbs } from '../astryx/PhotoField'
+import { uniformLabel } from '../lib/uniform'
 import { Text } from '@astryxdesign/core/Text'
 
 const pad = n => String(n).padStart(2, '0')
@@ -69,8 +70,23 @@ async function lostNotices(uid, me) {
     })
 }
 
+// 유니폼: 나에게 준 것 중 아직 '받았어요'를 안 누른 것
+async function uniformNotices(uid) {
+  const s = await getDocs(query(collection(db, 'uniforms'), where('uid', '==', uid)))
+  return s.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => !r.receivedAt && !r.returnedDate)
+    .map(r => {
+      const d = new Date(`${r.date}T00:00:00`)
+      return {
+        id: 'uni' + r.id, uniId: r.id, status: 'info',
+        title: `유니폼을 받았나요? ${uniformLabel(r)}`,
+        description: `${d.getMonth() + 1}/${d.getDate()} ${r.by || '매장'}에서 줬어요${r.memo ? ` · ${r.memo}` : ''}. 받았으면 확인을 눌러 주세요.`,
+      }
+    })
+}
+
 async function buildNotices({ uid, me, now = new Date() }) {
   const out = []
+  out.push(...await uniformNotices(uid).catch(e => { console.warn('유니폼 알림을 못 읽었어요', e); return [] }))
   out.push(...await lostNotices(uid, me).catch(e => { console.warn('분실물 알림을 못 읽었어요', e); return [] }))
   const cheer = await boostYesterday(uid, now).catch(() => null)
   if (cheer) out.push(cheer)
@@ -96,6 +112,14 @@ export default function ClockNotices({ uid, me, kind, preview }) {
     buildNotices({ uid, me }).then(l => { if (!off) setList(l) }).catch(e => console.warn('알림을 못 만들었어요', e))
     return () => { off = true }
   }, [uid, kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  async function gotUniform(n) {
+    setBusy(n.id)
+    try {
+      await updateDoc(doc(db, 'uniforms', n.uniId), { receivedAt: new Date().toISOString() })
+      setList(l => l.filter(x => x.id !== n.id))
+    } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
+    setBusy('')
+  }
   async function seeLost(n) {
     setBusy(n.id)
     try {
@@ -109,7 +133,8 @@ export default function ClockNotices({ uid, me, kind, preview }) {
     <VStack gap={2}>
       {list.map(n => (
         <Banner key={n.id} status={n.status} title={n.title} description={n.description}
-          endContent={n.lostId ? <Button size="sm" variant="primary" label={busy === n.id ? '저장 중...' : '확인했어요'} isDisabled={!!preview || !!busy} onClick={() => seeLost(n)}/>
+          endContent={n.uniId ? <Button size="sm" variant="primary" label={busy === n.id ? '저장 중...' : '받았어요'} isDisabled={!!preview || !!busy} onClick={() => gotUniform(n)}/>
+            : n.lostId ? <Button size="sm" variant="primary" label={busy === n.id ? '저장 중...' : '확인했어요'} isDisabled={!!preview || !!busy} onClick={() => seeLost(n)}/>
             : n.go ? <Button size="sm" label={n.goLabel} isDisabled={!!preview} onClick={() => nav(n.go)}/> : undefined}/>
       ))}
     </VStack>

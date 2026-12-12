@@ -67,19 +67,19 @@ export default function Layout({ children }) {
     G('spend', '지출', '/expenses', [['/expenses','지출'], ['/consumption','야채 가격']]),
     G('staff', '직원', '/staff', [['/staff','스케쥴'], ['/work-manage','근무관리'], ['/substitute','대타 구함'], ['/members','인원관리']]),
     G('pay', '급여', '/payroll', [['/payroll','인건비'], ['/boost','부스트'], ['/points','포인트']]),
-    G('ops', '매장 운영', '/checklist', [['/checklist','체크리스트'], ['/menu-manage','메뉴·주문'], ['/notice','공지·메모'], ['/loss-claims','손실보상'], ['/lost-found','분실물'], ['/our-store','매장'], ['/avatar-manage','아바타']]),
+    G('ops', '매장 운영', '/checklist', [['/checklist','체크리스트'], ['/menu-manage','메뉴·주문'], ['/notice','공지·메모'], ['/loss-claims','손실보상'], ['/lost-found','분실물'], ['/uniform','유니폼'], ['/our-store','매장'], ['/avatar-manage','아바타']]),
     G('invest', '투자관리', '/investment', [['/investment','투자관리']]),
   ]
   const staffGroups = [
     G('sched', '스케쥴', '/staff', [['/staff','스케쥴'], ['/substitute','대타 구함'], ['/team','팀원']]),
-    G('me', '내 기록', '/my-schedule', [['/my-schedule','내 기록'], ['/my-payroll','내 급여']]),
+    G('me', '내 기록', '/my-schedule', [['/my-schedule','내 기록'], ['/my-payroll','내 급여'], ['/uniform','유니폼']]),
     G('honey', '꿀통', '/boost', [['/boost','부스트'], ['/points','포인트']]),
     G('shop', '매장현황', '/notice', [['/notice','공지·메모'], ['/lost-found','분실물'], ['/cash','현금시재'], ...(isLegend ? [['/expenses-input','지출입력']] : [])]),
   ]
   const storeGroups = [
     G('sales', '매출', '/revenue-input', [['/revenue-input','매출입력'], ['/cash','현금시재'], ['/prepaid','선결제'], ['/sales-analysis','매출분석']]),
     G('order', '주문', '/menu-manage', [['/menu-manage','메뉴·주문']]),
-    G('ops', '매장 운영', '/checklist', [['/checklist','체크리스트'], ['/notice','공지·메모'], ['/loss-claims','손실보상'], ['/lost-found','분실물']]),
+    G('ops', '매장 운영', '/checklist', [['/checklist','체크리스트'], ['/notice','공지·메모'], ['/loss-claims','손실보상'], ['/lost-found','분실물'], ['/uniform','유니폼']]),
     G('now', '현황', '/our-store', [['/our-store','매장'], ['/boost','부스트'], ['/substitute','대타 구함']]),
   ]
   // 투자자 전용: 매출(조회) + 투자관리(조회)만

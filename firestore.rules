@@ -147,6 +147,13 @@ service cloud.firestore {
     match /lossClaims/{id}       { allow read, write: if isMember(); }
     match /lossClaimPhotos/{id}  { allow read, write: if isMember(); }
     match /lostFound/{id}        { allow read, write: if isMember(); }   // 분실물: 직원·매장·사장님 모두 적고 처리
+    // 유니폼 불출대장: 매장 계정이 적고(사장님은 위 전체 규칙), 직원은 읽기 + 자기 것 '받았어요'만
+    match /uniforms/{id} {
+      allow read: if isMember();
+      allow create, update, delete: if isStore();
+      allow update: if isStaff() && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['receivedAt']);
+    }
     match /prepaid/{id}          { allow read, write: if isStore(); }
 
     // 매출: 매장계정은 읽고 씀, 투자자는 읽기만 (직원은 못 봄)
