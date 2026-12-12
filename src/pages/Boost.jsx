@@ -50,6 +50,7 @@ export default function Boost() {
   const [mdoc, setMdoc] = useState({})          // boost/{ym}: days, paid
   const [att, setAtt] = useState({})
   const [staff, setStaff] = useState([])
+  const [allRules, setAllRules] = useState(false)  // '지금 부스트 조건'에 다른 요일 조건도 보기
   const [tabPick, setTab] = useState('')        // 고른 탭. 비어 있으면 설정의 '처음 보이는 탭' (기본 가이드)
   const [edit, setEdit] = useState(null)        // 설정 편집 사본
   const [busy, setBusy] = useState(false)
@@ -131,6 +132,11 @@ export default function Boost() {
   const isCur = month === thisMonth()
   const today = isCur ? todayDD() : null
   const todayRules = today ? rules.filter(r => ruleOnDate(r, `${month}-${today}`)) : []
+  // 위 '지금 부스트 조건' 카드: 실제 오늘 요일에 맞는 조건만 (평일/토요일 조건이 있을 때만 나눔)
+  const WD = ['일', '월', '화', '수', '목', '금', '토']
+  const nowRules = rules.filter(r => ruleOnDate(r, todayStr))
+  const splitDays = rules.some(r => r.days && r.days !== 'all')
+  const shownRules = splitDays && !allRules ? nowRules : rules
   const todaySales = today ? (days[today] || { am: 0, pm: 0, day: 0 }) : null
   const me = res.byUid[user.uid] || { wage: 0, points: 0, items: [] }
   const paid = mdoc.paid || {}
@@ -190,10 +196,16 @@ export default function Boost() {
 
       <Banner status="info" title="부스트 조건은 바뀔 수 있어요" description={cfg.notice || DEFAULT_NOTICE}/>
 
-      <LedgerCard title="지금 부스트 조건">
+      <LedgerCard title={splitDays && !allRules ? `오늘 (${WD[new Date(`${todayStr}T00:00:00`).getDay()]}요일) 부스트 조건` : '지금 부스트 조건'}>
+        {splitDays && (
+          <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+            <Text type="supporting" color="secondary">{allRules ? '평일·토요일 조건을 모두 보고 있어요.' : nowRules.length ? '오늘 요일에 맞는 조건만 보여요.' : '오늘은 부스트 조건이 없는 날이에요.'}</Text>
+            <Button size="sm" variant="ghost" label={allRules ? '오늘 조건만 보기' : '다른 요일 조건도 보기'} onClick={() => setAllRules(v => !v)}/>
+          </HStack>
+        )}
         {rules.length === 0 ? <Text color="secondary">{isOwner ? "'설정' 탭에서 조건을 만들어 주세요. 예: 오전 타임 매출 100만 원 넘으면 시급 +1,000원" : '아직 조건이 없어요. 사장님이 정하면 여기에 나와요.'}</Text> : (
           <Grid columns={{ minWidth: 220 }} gap={2}>
-            {rules.map(r => (
+            {shownRules.map(r => (
               <Card key={r.id} variant="muted">
                 <VStack gap={1}>
                   <HStack gap={2} vAlign="center" wrap="wrap">
