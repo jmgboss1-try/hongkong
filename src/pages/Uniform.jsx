@@ -41,6 +41,7 @@ export default function Uniform() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState('wait')
+  const [ed, setEd] = useState(null)   // 고치는 중인 기록 { id, date, item, size, qty, reason, memo }
   const set = patch => setForm(f => ({ ...f, ...patch }))
   const setRow = (k, patch) => setForm(f => ({ ...f, rows: { ...f.rows, [k]: { ...f.rows[k], ...patch } } }))
 
@@ -91,6 +92,14 @@ export default function Uniform() {
       await load()
     } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
   }
+  async function saveEdit() {
+    if (!(ed.qty > 0)) return alert('개수는 1 이상이어야 해요. 없애려면 삭제를 눌러 주세요')
+    try {
+      await updateDoc(doc(db, 'uniforms', ed.id), { date: ed.date || todayStr(), item: ed.item, size: ed.size || '', qty: ed.qty, reason: ed.reason, memo: (ed.memo || '').trim(),
+        editedBy: isStore ? '매장' : (userData?.name || '사장님'), editedAt: new Date().toISOString() })
+      setEd(null); await load()
+    } catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
+  }
   async function remove(r) {
     if (!confirm(`${r.name} 님 ${uniformLabel(r)} 기록을 지울까요?`)) return
     try { await deleteDoc(doc(db, 'uniforms', r.id)); await load() }
@@ -122,12 +131,39 @@ export default function Uniform() {
           {dateLabel(r.date)} 불출 · {r.by}{r.receivedAt ? ` · ${dateLabel(r.receivedAt.slice(0, 10))} 받음` : ''}{r.returnedDate ? ` · ${dateLabel(r.returnedDate)} 반납 (${r.returnedBy})` : ''}
         </Text>
         {r.memo && <Text type="supporting">{r.memo}</Text>}
+        {ed?.id === r.id && (() => {
+          const it = UNIFORM_ITEMS.find(x => x.key === ed.item) || UNIFORM_ITEMS[0]
+          const se = p => setEd(e => ({ ...e, ...p }))
+          return (
+            <Card variant="muted" padding={3}>
+              <VStack gap={2}>
+                <DateInput label="준 날짜" value={ed.date} onChange={v => se({ date: v || todayStr() })}/>
+                <HStack gap={1} wrap="wrap">
+                  {UNIFORM_ITEMS.map(x => <Button key={x.key} size="sm" variant={ed.item === x.key ? 'primary' : 'secondary'} label={x.label} onClick={() => se({ item: x.key, size: x.sizes ? (x.sizes.includes(ed.size) ? ed.size : 'L') : '' })}/>)}
+                </HStack>
+                {it.sizes && <HStack gap={1} wrap="wrap">{it.sizes.map(sz => <Button key={sz} size="sm" variant={ed.size === sz ? 'primary' : 'secondary'} label={sz} onClick={() => se({ size: sz })}/>)}</HStack>}
+                <HStack gap={1} vAlign="center">
+                  <Button size="sm" label="−" isDisabled={ed.qty <= 1} onClick={() => se({ qty: ed.qty - 1 })}/>
+                  <Text weight="bold" hasTabularNumbers>{ed.qty}{it.unit}</Text>
+                  <Button size="sm" label="+" onClick={() => se({ qty: ed.qty + 1 })}/>
+                </HStack>
+                <HStack gap={1} wrap="wrap">{REASONS.map(x => <Button key={x} size="sm" variant={ed.reason === x ? 'primary' : 'secondary'} label={x} onClick={() => se({ reason: x })}/>)}</HStack>
+                <TextInput label="메모 (선택)" value={ed.memo || ''} onChange={v => se({ memo: v })}/>
+                <HStack gap={2}>
+                  <Button size="sm" variant="primary" label="저장" onClick={saveEdit}/>
+                  <Button size="sm" variant="ghost" label="취소" onClick={() => setEd(null)}/>
+                </HStack>
+              </VStack>
+            </Card>
+          )
+        })()}
       </VStack>}
       endContent={<HStack gap={1} wrap="wrap" hAlign="end">
         {!canIssue && !r.receivedAt && !r.returnedDate && <Button size="sm" variant="primary" label="받았어요" onClick={() => receive(r)}/>}
         {canIssue && !r.returnedDate && <Button size="sm" label="반납받음" onClick={() => giveBack(r)}/>}
         {canIssue && r.returnedDate && <Button size="sm" variant="ghost" label="반납 취소" onClick={() => giveBack(r, true)}/>}
-        {isOwner && <Button size="sm" variant="ghost" label="삭제" onClick={() => remove(r)}/>}
+        {canIssue && ed?.id !== r.id && <Button size="sm" variant="ghost" label="수정" onClick={() => setEd({ id: r.id, date: r.date, item: r.item, size: r.size || '', qty: +r.qty || 1, reason: r.reason || '추가', memo: r.memo || '' })}/>}
+        {canIssue && <Button size="sm" variant="ghost" label="삭제" onClick={() => remove(r)}/>}
       </HStack>}/>
   )
 

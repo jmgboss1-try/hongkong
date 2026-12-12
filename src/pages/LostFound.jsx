@@ -61,6 +61,7 @@ export default function LostFound() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState('kept')
+  const [editId, setEditId] = useState('')   // 수정 중인 기록
   const [done, setDone] = useState(null)   // { id, status, memo } 찾아감·처리 적는 중
   const set = patch => setForm(f => ({ ...f, ...patch }))
 
@@ -79,10 +80,17 @@ export default function LostFound() {
     if (form.keep === '기타' && !form.keepText.trim()) return alert('보관한 곳을 적어 주세요')
     setSaving(true)
     try {
-      const id = `${Date.now()}`
-      await setDoc(doc(db, 'lostFound', id), {
+      const body = {
         date: form.date || todayStr(), time: form.time || '', spot: form.spot, spotText: form.spot === '기타' ? form.spotText.trim() : '',
         item: form.item.trim(), memo: form.memo.trim(), keep: form.keep, keepText: form.keep === '기타' ? form.keepText.trim() : '', photos: form.photos || [],
+      }
+      if (editId) {
+        await updateDoc(doc(db, 'lostFound', editId), { ...body, editedBy: isStore ? '매장' : (userData?.name || ''), editedAt: new Date().toISOString() })
+        setEditId(''); setForm(emptyForm()); await load(); setSaving(false); return
+      }
+      const id = `${Date.now()}`
+      await setDoc(doc(db, 'lostFound', id), {
+        ...body,
         by: isStore ? '매장' : (userData?.name || ''), byUid: user?.uid || '', at: new Date().toISOString(), status: 'kept',
         seen: isStaff ? { [user.uid]: { name: userData?.name || '', at: new Date().toISOString() } } : {},
       })
@@ -101,13 +109,19 @@ export default function LostFound() {
     try { await updateDoc(doc(db, 'lostFound', r.id), { [`seen.${user.uid}`]: { name: userData?.name || '', at: new Date().toISOString() } }); await load() }
     catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
   }
+  function startEdit(r) {
+    setEditId(r.id); setDone(null)
+    setForm({ date: r.date || todayStr(), time: r.time || '', spot: r.spot || '', spotText: r.spotText || '', item: r.item || '', memo: r.memo || '', keep: r.keep || '', keepText: r.keepText || '', photos: r.photos || [] })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  function cancelEdit() { setEditId(''); setForm(emptyForm()) }
   async function undo(id) {
     try { await updateDoc(doc(db, 'lostFound', id), { status: 'kept', doneDate: '', doneMemo: '', doneBy: '' }); await load() }
     catch (e) { alert('되돌리지 못했어요: ' + (e.code || e.message)) }
   }
   async function remove(r) {
     if (!confirm(`'${r.item}' 기록을 지울까요? 되돌릴 수 없어요.`)) return
-    try { await deleteDoc(doc(db, 'lostFound', r.id)); await load() }
+    try { await deleteDoc(doc(db, 'lostFound', r.id)); if (editId === r.id) cancelEdit(); await load() }
     catch (e) { alert('지우지 못했어요: ' + (e.code || e.message)) }
   }
 
@@ -121,7 +135,7 @@ export default function LostFound() {
         <PageHeader title="분실물" sub="손님이 두고 간 물건을 적어 두고, 찾아가면 표시해요"/>
         {err && <Banner status="error" title={err}/>}
 
-        <LedgerCard title="분실물 적기">
+        <LedgerCard title={editId ? '분실물 고치기' : '분실물 적기'}>
           <VStack gap={3}>
             <HStack gap={3} wrap="wrap" vAlign="end">
               <DateInput label="주운 날짜" value={form.date} onChange={v => set({ date: v || todayStr() })}/>
@@ -164,8 +178,8 @@ export default function LostFound() {
 
             <PhotoField images={form.photos} onChange={v => set({ photos: v })} max={2}/>
             <HStack gap={2}>
-              <Button variant="primary" label={saving ? '저장 중...' : '분실물 저장'} isDisabled={saving} onClick={save}/>
-              <Button variant="ghost" label="지우고 새로" onClick={() => setForm(emptyForm())}/>
+              <Button variant="primary" label={saving ? '저장 중...' : editId ? '고친 내용 저장' : '분실물 저장'} isDisabled={saving} onClick={save}/>
+              {editId ? <Button variant="ghost" label="고치기 취소" onClick={cancelEdit}/> : <Button variant="ghost" label="지우고 새로" onClick={() => setForm(emptyForm())}/>}
             </HStack>
           </VStack>
         </LedgerCard>
@@ -219,7 +233,8 @@ export default function LostFound() {
                         <Button size="sm" label="처리함" onClick={() => setDone({ id: r.id, status: 'disposed', memo: '' })}/>
                       </>}
                       {st !== 'kept' && <Button size="sm" variant="ghost" label="되돌리기" onClick={() => undo(r.id)}/>}
-                      {isOwner && <Button size="sm" variant="ghost" label="삭제" onClick={() => remove(r)}/>}
+                      {(isOwner || isStore) && done?.id !== r.id && <Button size="sm" variant="ghost" label={editId === r.id ? '고치는 중' : '수정'} isDisabled={editId === r.id} onClick={() => startEdit(r)}/>}
+                      {(isOwner || isStore) && <Button size="sm" variant="ghost" label="삭제" onClick={() => remove(r)}/>}
                     </HStack>}/>
                 )
               })}
