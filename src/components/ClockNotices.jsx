@@ -12,7 +12,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { db } from '../firebase'
 import { doc, getDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore'
 import { loadMyPayslip, loadMyPrivate } from '../lib/privateInfo'
-import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST } from '../lib/boost'
+import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, ruleOnDate } from '../lib/boost'
 import { certStatus } from '../lib/healthCert'
 import { PhotoThumbs } from '../astryx/PhotoField'
 import { uniformLabel } from '../lib/uniform'
@@ -30,7 +30,7 @@ async function boostYesterday(uid, now) {
   if (date < boostStart(cfg)) return null
   const dc = cfgOnDate(cfg, date)
   const s = month?.days?.[dd]
-  const hits = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && (s?.[r.slot] || 0) >= +r.threshold)
+  const hits = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && ruleOnDate(r, date) && (s?.[r.slot] || 0) >= +r.threshold)
   if (!hits.length) return null
   const slots = [...new Set(hits.map(r => r.slot))].sort((a, b) => ['am', 'pm', 'day'].indexOf(a) - ['am', 'pm', 'day'].indexOf(b))
   const split = dc?.split || DEFAULT_BOOST.split

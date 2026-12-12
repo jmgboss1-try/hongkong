@@ -14,7 +14,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
-import { computeBoost, bonusParts, SLOT_LABEL } from '../lib/boost'
+import { computeBoost, bonusParts, SLOT_LABEL, ruleOnDate, hasDayRules, dayTag } from '../lib/boost'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 const num = v => String(v).replace(/[^0-9]/g, '')
@@ -23,16 +23,20 @@ const hoursLabel = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m %
 const D = { y: 2099, m: 0, d: 5 }   // 계산용 가짜 날 (공개일 뒤)
 
 // rules: 지금 켜진 조건 / me: { wage, streak, tenureM } 본인 값 (없으면 빈칸) / people: 사장님용 [{uid, name, wage, streak, tenureM}]
-export default function BoostCalc({ cfg, rules, me, people, myUid }) {
+export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
   const now0 = new Date(), thisYm = `${now0.getFullYear()}-${String(now0.getMonth() + 1).padStart(2, '0')}`
   const prevD = new Date(now0.getFullYear(), now0.getMonth() - 1, 1), prevYm = `${prevD.getFullYear()}-${String(prevD.getMonth() + 1).padStart(2, '0')}`
   const canReal = !!(myUid || people?.length)
   const [f, setF] = useState(() => ({
     mode: myUid || people?.length ? 'real' : 'manual', ym: thisYm,
     who: '', wage: me?.wage ? String(me.wage) : '', streak: String(me?.streak ?? 0), tenure: String(me?.tenureM ?? 0),
-    start: '09:00', end: '15:00', late: false, days: '8', pay: '',
-    hit: Object.fromEntries((rules || []).map(r => [r.id, r.slot !== 'day'])),
+    start: '09:00', end: '15:00', late: false, days: '8', pay: '', dayType: 'weekday',
+    hit: Object.fromEntries((allRules || []).map(r => [r.id, r.slot !== 'day'])),
   }))
+  // 평일·토요일 조건이 따로 있으면 어느 날로 계산할지 고름 (가짜 날: 2099-01-05 월 / 01-03 토)
+  const split = hasDayRules(allRules)
+  const fakeDD = split && f.dayType === 'sat' ? '03' : '05'
+  const rules = (allRules || []).filter(r => ruleOnDate(r, `2099-01-${fakeDD}`))
   const set = p => setF(x => ({ ...x, ...p }))
   const pickWho = uid => {
     const p = (people || []).find(x => x.uid === uid)
@@ -40,7 +44,7 @@ export default function BoostCalc({ cfg, rules, me, people, myUid }) {
   }
 
   // 가짜 하루로 실제 계산
-  const toD = s => { const [h, m] = String(s || '0:0').split(':').map(Number); return new Date(D.y, D.m, D.d, h, m || 0) }
+  const toD = s => { const [h, m] = String(s || '0:0').split(':').map(Number); return new Date(D.y, D.m, +fakeDD, h, m || 0) }
   let inD = toD(f.start), outD = toD(f.end); if (outD <= inD) outD = new Date(outD.getTime() + 86400000)
   const hitRules = (rules || []).filter(r => f.hit[r.id])
   const sales = { am: 0, pm: 0, day: 0 }
@@ -48,7 +52,7 @@ export default function BoostCalc({ cfg, rules, me, people, myUid }) {
   const join = new Date(D.y, D.m - (+f.tenure || 0), D.d)
   const joinDate = `${join.getFullYear()}-${String(join.getMonth() + 1).padStart(2, '0')}-${String(join.getDate()).padStart(2, '0')}`
   const rec = { in: inD, out: outD, schedStart: f.late ? (() => { const t = new Date(inD.getTime() - 10 * 60000); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` })() : f.start }
-  const res = computeBoost({ ym: '2099-01', cfg: { ...cfg, startDate: '2000-01-01', history: null }, days: { '05': sales }, att: { me: { '05': rec } },
+  const res = computeBoost({ ym: '2099-01', cfg: { ...cfg, startDate: '2000-01-01', history: null }, days: { [fakeDD]: sales }, att: { me: { [fakeDD]: rec } },
     staff: [{ uid: 'me', joinDate, baseWage: +f.wage || 0 }], streaks: { me: +f.streak || 0 }, now: outD })
   const r = res.byUid.me || { wage: 0, base: 0, extra: 0, items: [] }
   const pct = bonusParts(cfg, +f.streak || 0, +f.tenure || 0)
@@ -63,7 +67,7 @@ export default function BoostCalc({ cfg, rules, me, people, myUid }) {
           <SegmentedControlItem value="manual" label="직접 넣어 보기"/>
         </SegmentedControl>
       )}
-      {f.mode === 'real' && canReal ? <RealBoost cfg={cfg} rules={rules} f={f} set={set} uid={f.who || myUid || ''} people={people} pickWho={pickWho} thisYm={thisYm} prevYm={prevYm}/> : <>
+      {f.mode === 'real' && canReal ? <RealBoost cfg={cfg} rules={allRules} f={f} set={set} uid={f.who || myUid || ''} people={people} pickWho={pickWho} thisYm={thisYm} prevYm={prevYm}/> : <>
       <Card variant="muted">
         <VStack gap={3}>
           {people?.length > 0 && <Selector label="직원 값 불러오기 (선택)" width={220} value={f.who} onChange={pickWho} options={[{ value: '', label: '직접 넣기' }, ...people.map(p => ({ value: p.uid, label: p.name || '이름 없음' }))]}/>}
@@ -77,10 +81,16 @@ export default function BoostCalc({ cfg, rules, me, people, myUid }) {
             <VStack gap={1}><Text type="label">퇴근</Text><TimeSelect value={f.end} onChange={v => set({ end: v })} label="퇴근"/></VStack>
             <CheckboxInput label="그날 지각·조퇴" value={f.late} onChange={v => set({ late: v })}/>
           </HStack>
+          {split && (
+            <SegmentedControl label="어느 날로 계산할까요" value={f.dayType} onChange={v => v && set({ dayType: v })}>
+              <SegmentedControlItem value="weekday" label="평일"/>
+              <SegmentedControlItem value="sat" label="토요일"/>
+            </SegmentedControl>
+          )}
           <VStack gap={1}>
             <Text type="label">그날 달성한 조건</Text>
             {(rules || []).length === 0 ? <Text type="supporting" color="secondary">아직 조건이 없어요.</Text> : (rules || []).map(x => (
-              <CheckboxInput key={x.id} label={`${x.name || SLOT_LABEL[x.slot]} (${SLOT_LABEL[x.slot]} ${(+x.threshold).toLocaleString('ko-KR')}원 넘으면 시급 +${(+x.amount).toLocaleString('ko-KR')}원)`} value={!!f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
+              <CheckboxInput key={x.id} label={`${x.name || SLOT_LABEL[x.slot]} (${dayTag(x)}${SLOT_LABEL[x.slot]} ${(+x.threshold).toLocaleString('ko-KR')}원 넘으면 시급 +${(+x.amount).toLocaleString('ko-KR')}원)`} value={!!f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
             ))}
           </VStack>
           <HStack gap={2} wrap="wrap" vAlign="end">
@@ -134,11 +144,15 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
 
   const wage = +f.wage || 0
   const hitRules = (rules || []).filter(r => f.hit[r.id])
-  const sales = { am: 0, pm: 0, day: 0 }
-  for (const r of rules || []) if (f.hit[r.id]) sales[r.slot] = Math.max(sales[r.slot], +r.threshold)
+  // 그날 요일에 맞는 조건만 '달성'으로 (평일·토요일 기준이 다를 수 있음)
+  const salesOn = dd => {
+    const x = { am: 0, pm: 0, day: 0 }
+    for (const r of rules || []) if (f.hit[r.id] && ruleOnDate(r, `${f.ym}-${dd}`)) x[r.slot] = Math.max(x[r.slot], +r.threshold)
+    return x
+  }
   const recs = Object.entries(data?.att || {}).filter(([dd, r]) => /^\d{2}$/.test(dd) && r?.in && r?.out).sort((a, b) => a[0] < b[0] ? -1 : 1)
   const join = (() => { const t = +f.tenure || 0, d = new Date(+f.ym.slice(0, 4), +f.ym.slice(5, 7) - 1 - t, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` })()
-  const res = computeBoost({ ym: f.ym, cfg: { ...cfg, startDate: '2000-01-01', exclude: [], history: null }, days: Object.fromEntries(recs.map(([dd]) => [dd, sales])),
+  const res = computeBoost({ ym: f.ym, cfg: { ...cfg, startDate: '2000-01-01', exclude: [], history: null }, days: Object.fromEntries(recs.map(([dd]) => [dd, salesOn(dd)])),
     att: { [uid || 'x']: Object.fromEntries(recs) }, staff: [{ uid: uid || 'x', joinDate: join, baseWage: wage }], streaks: { [uid || 'x']: +f.streak || 0 } })
   const perDay = recs.map(([dd, r]) => {
     const its = (res.byUid[uid || 'x']?.items || []).filter(x => x.dd === dd)
@@ -175,7 +189,7 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
           <VStack gap={1}>
             <Text type="label">이런 조건을 달성한 날이라면</Text>
             {(rules || []).map(x => (
-              <CheckboxInput key={x.id} label={`${x.name || SLOT_LABEL[x.slot]} (${SLOT_LABEL[x.slot]} ${(+x.threshold).toLocaleString('ko-KR')}원 넘으면 시급 +${(+x.amount).toLocaleString('ko-KR')}원)`} value={!!f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
+              <CheckboxInput key={x.id} label={`${x.name || SLOT_LABEL[x.slot]} (${dayTag(x)}${SLOT_LABEL[x.slot]} ${(+x.threshold).toLocaleString('ko-KR')}원 넘으면 시급 +${(+x.amount).toLocaleString('ko-KR')}원)`} value={!!f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
             ))}
           </VStack>
           <TextInput label={`그런 날이 며칠이면 (근무한 날 ${worked}일 중)`} inputMode="numeric" width={220} value={f.days} onChange={v => set({ days: num(v) })}/>

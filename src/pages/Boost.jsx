@@ -21,7 +21,7 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, ruleOnDate, dayTag, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
@@ -130,6 +130,7 @@ export default function Boost() {
   const nameOf = uid => staff.find(s => s.uid === uid)?.name || '—'
   const isCur = month === thisMonth()
   const today = isCur ? todayDD() : null
+  const todayRules = today ? rules.filter(r => ruleOnDate(r, `${month}-${today}`)) : []
   const todaySales = today ? (days[today] || { am: 0, pm: 0, day: 0 }) : null
   const me = res.byUid[user.uid] || { wage: 0, points: 0, items: [] }
   const paid = mdoc.paid || {}
@@ -159,7 +160,7 @@ export default function Boost() {
       notice: (edit.notice || '').trim(),
       exclude: (edit.exclude || []).filter(Boolean),
       firstTab: edit.firstTab || 'guide',
-      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
+      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, days: r.days || 'all', threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
     }
     setBusy(true)
     clean.history = nextHistory(cfg, clean, todayStr)   // 오늘부터 이 설정, 지난 날은 그날 설정 그대로
@@ -171,7 +172,7 @@ export default function Boost() {
   // 이 달 부스트 받은 사람 (횟수 순): 모두에게 보여 줌, 금액은 빼고
   const board = Object.entries(res.byUid).map(([uid, u]) => {
     const byRule = {}
-    for (const it of u.items) { const k = it.rule.name || SLOT_LABEL[it.rule.slot]; byRule[k] = (byRule[k] || 0) + 1 }
+    for (const it of u.items) { const k = it.rule.name || dayTag(it.rule) + SLOT_LABEL[it.rule.slot]; byRule[k] = (byRule[k] || 0) + 1 }
     return { uid, n: u.items.length, half: u.items.filter(it => it.half).length, byRule }
   }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
   const rewardText = x => `+${won(x.wage)}`
@@ -195,8 +196,11 @@ export default function Boost() {
             {rules.map(r => (
               <Card key={r.id} variant="muted">
                 <VStack gap={1}>
-                  <Text type="supporting" weight="bold" color="secondary">{r.name || SLOT_LABEL[r.slot]}</Text>
-                  <Text type="supporting" color="secondary">{SLOT_LABEL[r.slot]} 매출</Text>
+                  <HStack gap={2} vAlign="center" wrap="wrap">
+                    <Text type="supporting" weight="bold" color="secondary">{r.name || SLOT_LABEL[r.slot]}</Text>
+                    {r.days && r.days !== 'all' && <Badge variant={r.days === 'sat' ? 'blue' : 'neutral'} label={DAY_TYPES[r.days]}/>}
+                  </HStack>
+                  <Text type="supporting" color="secondary">{dayTag(r)}{SLOT_LABEL[r.slot]} 매출</Text>
                   <Text type="display-3" hasTabularNumbers>{manLabel(+r.threshold)} 넘으면</Text>
                   <Text type="large" weight="bold" color="accent" hasTabularNumbers>시급 +{(+r.amount).toLocaleString('ko-KR')}원</Text>
                 </VStack>
@@ -233,9 +237,9 @@ export default function Boost() {
 
       {tab === 'today' && (
         <LedgerCard title={isCur ? `오늘 (${dayLabel(month, today)})` : '지난 달이에요'}>
-          {!isCur ? <Text color="secondary">'이번 달' 또는 '달성한 날' 탭에서 그 달 기록을 볼 수 있어요.</Text> : rules.length === 0 ? <Text color="secondary">조건이 없어요.</Text> : (
+          {!isCur ? <Text color="secondary">'이번 달' 또는 '달성한 날' 탭에서 그 달 기록을 볼 수 있어요.</Text> : todayRules.length === 0 ? <Text color="secondary">{rules.length ? '오늘은 해당하는 조건이 없어요.' : '조건이 없어요.'}</Text> : (
             <VStack gap={3}>
-              {rules.map(r => {
+              {todayRules.map(r => {
                 const sales = todaySales[r.slot] || 0, hit = sales >= +r.threshold
                 const mine = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people.find(p => p.uid === user.uid)
                 return (
@@ -418,19 +422,21 @@ export default function Boost() {
                   <VStack gap={2}>
                     <HStack gap={2} wrap="wrap" vAlign="end">
                       <TextInput label={`조건 ${i + 1} 이름`} isOptional placeholder="오전 대박" width={150} value={r.name || ''} onChange={v => setRule(r.id, { name: v })}/>
+                      <Selector label="요일" value={r.days || 'all'} onChange={v => v && setRule(r.id, { days: v })} options={[{ value: 'all', label: '매일' }, { value: 'weekday', label: '평일 (월~금)' }, { value: 'sat', label: '토요일' }]}/>
                       <Selector label="타임" value={r.slot} onChange={v => v && setRule(r.id, { slot: v })} options={[{ value: 'am', label: '오전 타임' }, { value: 'pm', label: '오후 타임' }, { value: 'day', label: '하루 전체' }]}/>
                       <TextInput label="기준 매출 (원)" inputMode="numeric" width={150} value={moneyShow(r.threshold)} onChange={v => setRule(r.id, { threshold: moneyIn(v) })}/>
                     </HStack>
                     <HStack gap={2} wrap="wrap" vAlign="end">
                       <TextInput label="시급에 더할 금액 (원)" inputMode="numeric" width={160} value={moneyShow(r.amount)} onChange={v => setRule(r.id, { amount: moneyIn(v) })}/>
                       <CheckboxInput label="켜기" value={r.on !== false} onChange={v => setRule(r.id, { on: v })}/>
+                      {(r.days || 'all') !== 'sat' && <Button size="sm" label="토요일용으로 복사" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules.map(x => x.id === r.id && (x.days || 'all') === 'all' ? { ...x, days: 'weekday' } : x), { ...r, id: newId(), name: r.name ? `${r.name} (토)` : '', days: 'sat' }] }))}/>}
                       <Button size="sm" variant="ghost" label="이 조건 빼기" onClick={() => setEdit(e => ({ ...e, rules: e.rules.filter(x => x.id !== r.id) }))}/>
                     </HStack>
                     {+r.threshold > 0 && +r.amount > 0 && <Text type="supporting" color="secondary">{ruleText(r)}</Text>}
                   </VStack>
                 </Card>
               ))}
-              <HStack><Button size="sm" label="+ 조건" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { id: newId(), name: '', slot: 'am', threshold: '', kind: 'wage', amount: '', on: true }] }))}/></HStack>
+              <HStack><Button size="sm" label="+ 조건" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { id: newId(), name: '', slot: 'am', days: 'all', threshold: '', kind: 'wage', amount: '', on: true }] }))}/></HStack>
               <HStack gap={2}>
                 <Button variant="primary" label="저장" isDisabled={busy} onClick={saveSettings}/>
                 <Button variant="ghost" label="취소" onClick={() => setEdit(null)}/>

@@ -1,7 +1,7 @@
 // 매출 부스트: 오전·오후 타임 매출이 사장님이 정한 기준을 넘으면, 그 타임에 일한 직원이 시급 추가(원/시간)를 받음.
 // 개근·근속 추가 % 는 그 사람의 기본 시급에 붙음 (달성한 타임에 일한 시간만).
 // 그날 지각·조퇴한 사람은 penaltyPct(기본 50)% 만 받음.
-//  boost/config = { split:'15:00', penaltyPct:50, rules:[{ id, name, slot:'am'|'pm'|'day', threshold, kind:'wage'|'points', amount, on }] }
+//  boost/config = { split:'15:00', penaltyPct:50, rules:[{ id, name, slot:'am'|'pm'|'day', days:'all'|'weekday'|'sat', threshold, kind:'wage'|'points', amount, on }] }
 //  boost/{YYYY-MM} = { days:{ dd:{ am, pm, day } }, paid:{ uid:{ wage, points, at } } }
 //   days 는 매출 문서에서 계산한 요약 (직원은 revenue 를 못 읽으므로 이 요약만 봄). 매장계정·사장님이 매출 저장 때 갱신
 // 오전 타임 = 얼리+오전(누적) + 미들, 오후 타임 = 마감 − 오전 타임
@@ -39,6 +39,16 @@ export function tenureAt(joinDate, date) {
 // 공개일: 이 날부터 직원·매장계정에 보이고, 이 날부터 부스트를 셈
 export const boostStart = cfg => cfg?.startDate || DEFAULT_BOOST.startDate
 export const SLOT_LABEL = { am: '오전 타임', pm: '오후 타임', day: '하루 전체' }
+// 조건마다 요일: 매일 / 평일(월~금) / 토요일 (일요일은 쉬는 날)
+export const DAY_TYPES = { all: '매일', weekday: '평일', sat: '토요일' }
+export function ruleOnDate(rule, date) {
+  const t = rule?.days || 'all'
+  if (t === 'all') return true
+  const w = new Date(`${date}T00:00:00`).getDay()
+  return t === 'sat' ? w === 6 : w >= 1 && w <= 5
+}
+export const dayTag = r => (r?.days && r.days !== 'all' ? `${DAY_TYPES[r.days]} ` : '')
+export const hasDayRules = rules => (rules || []).some(r => r.days && r.days !== 'all')
 const toMin = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0) }
 // 그 달 기본 시급 (wageHistory 에서 그 달 이전 가장 최근 것). 개인 정보라 사장님·본인만 알 수 있음
 export function wageForMonth(u, ym) {
@@ -150,7 +160,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
   for (const dd of Object.keys(days || {}).sort()) {
     if (`${ym}-${dd}` < start) continue
     const dc = cfgOnDate(cfg, `${ym}-${dd}`)   // 그날 설정
-    const rules = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0)
+    const rules = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && ruleOnDate(r, `${ym}-${dd}`))
     const split = dc?.split || DEFAULT_BOOST.split
     const pct = dc?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
     const s = days[dd]
@@ -197,7 +207,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
 }
 const minsFor = (rec, slot, split, now) => minutesInSlot(rec, slot, split, now)
 
-export const ruleText = r => `${SLOT_LABEL[r.slot] || ''} 매출 ${Math.round(+r.threshold || 0).toLocaleString('ko-KR')}원 넘으면 시급 +${(+r.amount || 0).toLocaleString('ko-KR')}원`
+export const ruleText = r => `${dayTag(r)}${SLOT_LABEL[r.slot] || ''} 매출 ${Math.round(+r.threshold || 0).toLocaleString('ko-KR')}원 넘으면 시급 +${(+r.amount || 0).toLocaleString('ko-KR')}원`
 
 // 시급 부스트를 그 달 상여에 넣기 (bonuses/{ym} 에 id 'boost-…' 로, 이미 넣은 만큼은 빼고). rows: [{uid, amount}] 새로 넣을 금액
 export const isBoostBonus = b => String(b?.id || '').startsWith('boost-')

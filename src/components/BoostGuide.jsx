@@ -7,7 +7,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { useState } from 'react'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { SLOT_LABEL, extraOf, bonusParts, boostStart } from '../lib/boost'
+import { SLOT_LABEL, extraOf, bonusParts, boostStart, dayTag } from '../lib/boost'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 const man = n => n >= 10000 && n % 10000 === 0 ? `${(n / 10000).toLocaleString('ko-KR')}만 원` : won(n)
@@ -82,7 +82,7 @@ export default function BoostGuide({ cfg, rules }) {
         <VStack gap={4}>
           <Rule n={1} title="조건: 이 매출을 넘으면">
             {rules.length === 0 ? <P>아직 조건이 없어요. 사장님이 정하면 여기에 나와요.</P> : rules.map(r => (
-              <P key={r.id}>{`${r.name ? `${r.name}: ` : ''}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
+              <P key={r.id}>{`${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
             ))}
           </Rule>
         </VStack>
