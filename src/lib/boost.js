@@ -223,3 +223,22 @@ export async function addBoostToBonuses(ym, rows, paid = {}) {
   await setDoc(doc(db, 'boost', ym), { paid: np }, { merge: true })
   return np
 }
+
+// 출퇴근 화면 '아쉬워요' 알림: 어제 목표의 NEAR_PCT% 이상인데 못 넘은 타임 (타임마다 가장 가까웠던 조건 하나)
+export const NEAR_PCT = 90
+const manWon = n => n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만 원` : `${Math.round(n).toLocaleString('ko-KR')}원`
+export function nearMissNotices(rules, s, hitSlots) {
+  const out = [], seen = new Set()
+  const cand = rules.filter(r => !hitSlots.has(r.slot) && (s?.[r.slot] || 0) < +r.threshold && (s?.[r.slot] || 0) >= +r.threshold * NEAR_PCT / 100)
+    .sort((a, b) => (s[b.slot] / +b.threshold) - (s[a.slot] / +a.threshold))
+  for (const r of cand) {
+    if (seen.has(r.slot)) continue
+    seen.add(r.slot)
+    const sales = s[r.slot], pct = Math.floor(sales / +r.threshold * 100), short = +r.threshold - sales
+    const when = r.slot === 'day' ? '어제 하루 매출이' : `어제 ${SLOT_LABEL[r.slot]} 매출이`
+    out.push({ id: 'near' + r.slot, status: 'warning',
+      title: `아쉬워요! ${when} 목표의 ${pct}%였어요`,
+      description: `목표 ${manWon(+r.threshold)}까지 ${manWon(short)} 모자랐어요. 넘었으면 ${r.slot === 'day' ? '그날' : '그 타임에'} 일한 사람 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원이었어요. 오늘은 꼭 넘겨 봐요!` })
+  }
+  return out
+}

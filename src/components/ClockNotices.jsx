@@ -12,7 +12,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { db } from '../firebase'
 import { doc, getDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore'
 import { loadMyPayslip, loadMyPrivate } from '../lib/privateInfo'
-import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, ruleOnDate } from '../lib/boost'
+import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, ruleOnDate, nearMissNotices } from '../lib/boost'
 import { certStatus } from '../lib/healthCert'
 import { PhotoThumbs } from '../astryx/PhotoField'
 import { uniformLabel } from '../lib/uniform'
@@ -22,6 +22,7 @@ const pad = n => String(n).padStart(2, '0')
 const ymOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
 
 // 어제 부스트 조건을 달성했으면 한 줄로 (동기부여). 어제 그 타임에 일했으면 축하
+// 아깝게 못 넘은 타임 (목표의 NEAR_PCT% 이상, 달성 못 함)은 '아쉬워요' 알림 (모두에게, 동기부여)
 async function boostYesterday(uid, now) {
   const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   const ym = ymOf(y), dd = pad(y.getDate()), date = `${ym}-${dd}`
@@ -30,18 +31,20 @@ async function boostYesterday(uid, now) {
   if (date < boostStart(cfg)) return null
   const dc = cfgOnDate(cfg, date)
   const s = month?.days?.[dd]
-  const hits = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && ruleOnDate(r, date) && (s?.[r.slot] || 0) >= +r.threshold)
-  if (!hits.length) return null
+  const active = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && ruleOnDate(r, date))
+  const hits = active.filter(r => (s?.[r.slot] || 0) >= +r.threshold)
+  const near = nearMissNotices(active, s, new Set(hits.map(r => r.slot)))
+  if (!hits.length) return near
   const slots = [...new Set(hits.map(r => r.slot))].sort((a, b) => ['am', 'pm', 'day'].indexOf(a) - ['am', 'pm', 'day'].indexOf(b))
   const split = dc?.split || DEFAULT_BOOST.split
   const excluded = new Set(cfg?.exclude || [])
   const worked = u => slots.some(sl => minutesInSlot(att?.[u]?.[dd], sl, split, now) > 0)
   const people = Object.keys(att || {}).filter(u => !u.startsWith('_') && !excluded.has(u) && worked(u))
-  if (!people.length) return null
+  if (!people.length) return near
   const when = slots.includes('day') ? '어제' : `어제 ${slots.map(sl => SLOT_LABEL[sl].replace(' 타임', '')).join('·')} 타임에`
-  return people.includes(uid)
+  return [people.includes(uid)
     ? { id: 'boost', status: 'success', title: `축하해요! ${when} 목표 매출을 달성해서 부스트 시급을 받았어요`, description: '함께 만든 결과예요. 오늘도 화이팅!' }
-    : { id: 'boost', status: 'success', title: `${when} 목표 매출을 달성해서 부스트 시급을 받은 사람이 ${people.length}명 있어요!`, description: '오늘은 우리 차례! 오늘도 화이팅!' }
+    : { id: 'boost', status: 'success', title: `${when} 목표 매출을 달성해서 부스트 시급을 받은 사람이 ${people.length}명 있어요!`, description: '오늘은 우리 차례! 오늘도 화이팅!' }, ...near]
 }
 
 // 분실물: 보관 중이고 내가 아직 확인 안 한 것 (내가 적은 것, 입사 전 것은 빼고). 확인할 때까지 매번 보여 줌
@@ -89,7 +92,7 @@ async function buildNotices({ uid, me, now = new Date() }) {
   out.push(...await uniformNotices(uid).catch(e => { console.warn('유니폼 알림을 못 읽었어요', e); return [] }))
   out.push(...await lostNotices(uid, me).catch(e => { console.warn('분실물 알림을 못 읽었어요', e); return [] }))
   const cheer = await boostYesterday(uid, now).catch(() => null)
-  if (cheer) out.push(cheer)
+  if (cheer?.length) out.push(...cheer)
   const ym = ymOf(now), prev = ymOf(new Date(now.getFullYear(), now.getMonth() - 1, 1))
   const safe = p => p.catch(() => null)
   const [payPrev, payCur] = await Promise.all([safe(loadMyPayslip(uid, prev)), safe(loadMyPayslip(uid, ym))])
