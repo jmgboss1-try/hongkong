@@ -425,9 +425,41 @@ export default function ConsumptionAnalysis() {
       const c = old ? at(old, src, today) : null
       if (!c || numOf(c.price) !== numOf(v.price) || numOf(c.qty) !== numOf(v.qty)) changed.push({ itemId: clean.id, src, price: numOf(v.price), qty: numOf(v.qty) })
     }
+    // 같은 포장 가격인데 포장당 kg만 다르게 적힌 예전 기록: 잘못 적은 걸 고친 거면 예전 시세·산 것도 같이 고친다
+    const fixes = [], allBuys = [...buys, ...Object.values(prevBuys).flat()]
+    for (const k of clean.kinds) for (const [src, v] of [[`hq:${k.id}`, k.hq], ...k.offers.map(o => [o.id, o])]) {
+      const price = numOf(v.price), qty = numOf(v.qty)
+      if (!(price > 0 && qty > 0)) continue
+      const oldLogs = logs.filter(l => l.itemId === clean.id && normSrc(l.src) === src && numOf(l.price) === price && numOf(l.qty) > 0 && numOf(l.qty) !== qty)
+      if (!oldLogs.length) continue
+      const oldQtys = new Set(oldLogs.map(l => numOf(l.qty)))
+      const oldBuys = allBuys.filter(b => b.itemId === clean.id && normSrc(b.src) === src && numOf(b.packs) > 0 && [...oldQtys].some(q => Math.abs(numOf(b.qty) - numOf(b.packs) * q) < 0.001))
+      fixes.push({ src, qty, oldQty: [...oldQtys].map(fmtQty).join('·'), oldLogs, oldBuys })
+    }
+    const doFix = fixes.length > 0 && window.confirm(fixes.map(f => `${srcName(clean, f.src)}: 포장당 ${f.oldQty}${clean.unit} → ${fmtQty(f.qty)}${clean.unit}`).join('\n')
+      + `\n\n잘못 적은 걸 고친 건가요?\n확인: 예전 기록(시세 ${fixes.reduce((a, f) => a + f.oldLogs.length, 0)}건, 산 것 ${fixes.reduce((a, f) => a + f.oldBuys.length, 0)}건)도 새 값으로 고쳐요.\n취소: 예전 기록은 그대로 두고 오늘부터 바뀐 걸로 남겨요.`)
     const next = old ? items.map(i => i.id === e.id ? clean : i) : [...items, clean]
     if (!await saveItems(next)) return
-    if (changed.length) { try { await writeLogs(today, changed) } catch (err) { console.error(err) } }
+    const logChanges = changed
+    if (logChanges.length) { try { await writeLogs(today, logChanges) } catch (err) { console.error(err) } }
+    if (doFix) {
+      setBusy(true)
+      try {
+        const logFix = new Map(), buyFix = new Map()
+        for (const f of fixes) {
+          for (const l of f.oldLogs) logFix.set(l.id, f.qty)
+          for (const b of f.oldBuys) buyFix.set(b.id, numOf(b.packs) * f.qty)
+        }
+        const months = new Set([...fixes.flatMap(f => [...f.oldLogs.map(l => l.date), ...f.oldBuys.map(b => b.date)]).map(d => d.slice(0, 7))])
+        for (const ym of months) {
+          await rewrite(ym, 'prices', cur => cur.map(l => logFix.has(l.id) ? { ...l, qty: logFix.get(l.id) } : l))
+          const nb = await rewrite(ym, 'buys', cur => cur.map(b => buyFix.has(b.id) ? { ...b, qty: buyFix.get(b.id) } : b))
+          if (ym === month) setBuys(nb); else setPrevBuys(pb => pb[ym] ? { ...pb, [ym]: nb } : pb)
+        }
+        setLogs(ls => ls.map(l => logFix.has(l.id) ? { ...l, qty: logFix.get(l.id) } : l))
+      } catch (err) { console.error(err); alert('예전 기록을 고치지 못했어요. 다시 시도해 주세요.') }
+      setBusy(false)
+    }
     setEdit(null)
   }
   async function removeItem(it) {
