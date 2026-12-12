@@ -27,6 +27,20 @@ const DAYS_KR = ['일','월','화','수','목','금','토']
 const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}` }
 const dateLabel = s => { const d = new Date(`${s}T00:00:00`); return `${d.getMonth()+1}/${d.getDate()} (${DAYS_KR[d.getDay()]})` }
 const REASONS = ['입사', '교체', '추가', '분실']
+const PAGE = 20
+const monthLabel = ym => `${ym.slice(0, 4)}년 ${+ym.slice(5, 7)}월`
+// 한 번에 준 것 = 같은 직원 · 같은 날 · 같은 저장(at)
+const groupOf = recs => {
+  const m = new Map()
+  for (const r of recs) {
+    const k = `${r.uid}|${r.date}|${r.at || r.id}`
+    if (!m.has(k)) m.set(k, { key: k, uid: r.uid, name: r.name, date: r.date, at: r.at || '', recs: [] })
+    m.get(k).recs.push(r)
+  }
+  return [...m.values()]
+}
+const groupState = g => g.recs.every(r => r.returnedDate) ? 'returned' : g.recs.some(r => !r.receivedAt && !r.returnedDate) ? 'wait' : g.recs.some(r => r.returnedDate) ? 'part' : 'ok'
+const STATE_BADGE = { wait: ['warning', '확인 대기'], ok: ['success', '받음 확인'], part: ['blue', '일부 반납'], returned: ['neutral', '반납함'] }
 const sortNew = (a, b) => (`${b.date} ${b.at}` < `${a.date} ${a.at}` ? -1 : 1)
 
 const emptyRows = () => Object.fromEntries(UNIFORM_ITEMS.map(it => [it.key, { qty: 0, size: it.sizes ? 'L' : '' }]))
@@ -41,6 +55,9 @@ export default function Uniform() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState('wait')
+  const [who, setWho] = useState('')       // 불출 기록: 한 직원만 보기 (빈 값 = 전체)
+  const [open, setOpen] = useState({})    // 펼친 묶음 { key: true/false }
+  const [limit, setLimit] = useState(PAGE) // 처음엔 최근 PAGE 묶음만
   const [ed, setEd] = useState(null)   // 고치는 중인 기록 { id, date, item, size, qty, reason, memo }
   const set = patch => setForm(f => ({ ...f, ...patch }))
   const setRow = (k, patch) => setForm(f => ({ ...f, rows: { ...f.rows, [k]: { ...f.rows[k], ...patch } } }))
@@ -115,20 +132,33 @@ export default function Uniform() {
     p.items[k] = (p.items[k] || 0) + (+r.qty || 0)
     return m
   }, {})).sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-  const shown = tab === 'wait' ? waiting : tab === 'returned' ? all.filter(r => r.returnedDate) : all
+  const tabRecs = tab === 'wait' ? waiting : tab === 'returned' ? all.filter(r => r.returnedDate) : all
+  const groups = groupOf(tabRecs.filter(r => !who || r.uid === who))
+  const shownGroups = tab === 'wait' ? groups : groups.slice(0, limit)   // 확인 대기는 짧아서 전부
+  const months = shownGroups.reduce((acc, g) => {
+    const ym = (g.date || '').slice(0, 7), last = acc[acc.length - 1]
+    if (last && last.ym === ym) last.groups.push(g); else acc.push({ ym, groups: [g] })
+    return acc
+  }, [])
+  const isOpen = g => open[g.key] ?? (!canIssue && groupState(g) === 'wait')   // 직원은 확인할 묶음이 펼쳐져 있음
+  const pickTab = v => { setTab(v); setLimit(PAGE) }
+  const pickWho = v => { setWho(v || ''); setLimit(PAGE) }
+  async function receiveAll(g) {
+    const rs = g.recs.filter(r => !r.receivedAt && !r.returnedDate)
+    try { const at = new Date().toISOString(); await Promise.all(rs.map(r => updateDoc(doc(db, 'uniforms', r.id), { receivedAt: at }))); await load() }
+    catch (e) { alert('저장하지 못했어요: ' + (e.code || e.message)) }
+  }
   const total = UNIFORM_ITEMS.reduce((s, it) => s + form.rows[it.key].qty, 0)
 
   const row = r => (
     <ListItem key={r.id} align="start"
       label={<HStack gap={2} vAlign="center" wrap="wrap">
-        {canIssue && <Text weight="bold">{r.name}</Text>}
-        <Text weight={canIssue ? 'normal' : 'bold'}>{uniformLabel(r)}</Text>
-        <Badge label={r.reason}/>
+        <Text weight="bold">{uniformLabel(r)}</Text>
         {r.returnedDate ? <Badge variant="neutral" label="반납함"/> : r.receivedAt ? <Badge variant="success" label="받음 확인"/> : <Badge variant="warning" label="확인 대기"/>}
       </HStack>}
       description={<VStack gap={1}>
         <Text type="supporting" color="secondary" hasTabularNumbers>
-          {dateLabel(r.date)} 불출 · {r.by}{r.receivedAt ? ` · ${dateLabel(r.receivedAt.slice(0, 10))} 받음` : ''}{r.returnedDate ? ` · ${dateLabel(r.returnedDate)} 반납 (${r.returnedBy})` : ''}
+          {r.reason} · {r.by} 줌{r.receivedAt ? ` · ${dateLabel(r.receivedAt.slice(0, 10))} 받음` : ''}{r.returnedDate ? ` · ${dateLabel(r.returnedDate)} 반납 (${r.returnedBy})` : ''}
         </Text>
         {r.memo && <Text type="supporting">{r.memo}</Text>}
         {ed?.id === r.id && (() => {
@@ -225,7 +255,9 @@ export default function Uniform() {
             {list === null ? <Text color="secondary">불러오는 중...</Text> : !byPerson.length ? <EmptyState title="아직 나눠 준 유니폼이 없어요"/> : (
               <List hasDividers edge="flush">
                 {byPerson.map(p => (
-                  <ListItem key={p.uid} label={<Text weight="bold">{p.name}</Text>}
+                  <ListItem key={p.uid} label={<Text weight="bold">{p.name}</Text>} isSelected={who === p.uid}
+                    onClick={() => { pickWho(who === p.uid ? '' : p.uid); if (tab === 'wait') pickTab('all') }}
+                    endContent={<Text type="supporting" color="secondary">{who === p.uid ? '보는 중' : '기록 보기'}</Text>}
                     description={<Text type="supporting">{Object.entries(p.items).map(([k, n]) => `${k} ${n}`).join(' · ')}</Text>}/>
                 ))}
               </List>
@@ -234,10 +266,52 @@ export default function Uniform() {
         )}
 
         <LedgerCard title={canIssue ? '불출 기록' : '내가 받은 유니폼'}>
-          <PillTabs value={tab} onChange={setTab} items={[['wait', `확인 대기 ${waiting.length}`], ['all', `전체 ${all.length}`], ['returned', `반납 ${all.filter(r => r.returnedDate).length}`]]}/>
-          {list === null ? <Text color="secondary">불러오는 중...</Text> : !shown.length ? (
+          <PillTabs value={tab} onChange={pickTab} items={[['wait', `확인 대기 ${groupOf(waiting).length}`], ['all', `전체 ${groupOf(all).length}`], ['returned', `반납 ${groupOf(all.filter(r => r.returnedDate)).length}`]]}/>
+          {canIssue && (
+            <HStack gap={2} vAlign="end" wrap="wrap">
+              <Selector label="직원" value={who} onChange={pickWho}
+                options={[{ value: '', label: '전체 직원' }, ...[...new Map(all.map(r => [r.uid, r.name])).entries()].sort((a, b) => (a[1] || '').localeCompare(b[1] || '')).map(([uid, name]) => ({ value: uid, label: name || '(이름 없음)' }))]}/>
+              {who && <Button variant="ghost" label="전체 보기" onClick={() => pickWho('')}/>}
+            </HStack>
+          )}
+          {list === null ? <Text color="secondary">불러오는 중...</Text> : !groups.length ? (
             <EmptyState title={tab === 'wait' ? (canIssue ? '확인 기다리는 게 없어요' : '확인할 게 없어요') : '아직 없어요'}/>
-          ) : <List hasDividers edge="flush">{shown.map(row)}</List>}
+          ) : (
+            <VStack gap={4}>
+              {months.map(m => (
+                <VStack key={m.ym} gap={2}>
+                  <Text type="supporting" weight="bold" color="secondary">{monthLabel(m.ym)}</Text>
+                  {m.groups.map(g => {
+                    const st = groupState(g), opened = isOpen(g), reasons = [...new Set(g.recs.map(r => r.reason))].join('·')
+                    const pending = g.recs.filter(r => !r.receivedAt && !r.returnedDate).length
+                    return (
+                      <Card key={g.key} variant="muted" padding={1}>
+                        <List edge="flush">
+                          <ListItem align="start" onClick={() => setOpen(o => ({ ...o, [g.key]: !opened }))}
+                            label={<HStack gap={2} vAlign="center" wrap="wrap">
+                              <Text weight="bold" hasTabularNumbers>{dateLabel(g.date)}</Text>
+                              {canIssue && <Text weight="bold">{g.name}</Text>}
+                              <Badge label={reasons}/>
+                            </HStack>}
+                            description={<Text type="supporting" color="secondary">{g.recs.map(r => uniformLabel(r)).join(' · ')}</Text>}
+                            endContent={<HStack gap={2} vAlign="center"><Badge variant={STATE_BADGE[st][0]} label={STATE_BADGE[st][1]}/><Text type="supporting" color="secondary">{opened ? '접기' : '펼치기'}</Text></HStack>}/>
+                        </List>
+                        {opened && (
+                          <VStack gap={2}>
+                            <List hasDividers edge="flush">{g.recs.map(row)}</List>
+                            {!canIssue && pending > 1 && <HStack hAlign="end"><Button variant="primary" label={`${pending}개 모두 받았어요`} onClick={() => receiveAll(g)}/></HStack>}
+                          </VStack>
+                        )}
+                      </Card>
+                    )
+                  })}
+                </VStack>
+              ))}
+              {shownGroups.length < groups.length && (
+                <Button variant="secondary" label={`이전 기록 더 보기 (${groups.length - shownGroups.length}묶음 남음)`} onClick={() => setLimit(n => n + PAGE)}/>
+              )}
+            </VStack>
+          )}
         </LedgerCard>
       </VStack>
     </AstryxPage>
