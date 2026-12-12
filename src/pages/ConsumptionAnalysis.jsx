@@ -597,10 +597,9 @@ export default function ConsumptionAnalysis() {
           const dayLogs = jTab === 'price' ? monthLogs.filter(l => l.date === d) : []
           const dayGain = dayBuys.reduce((a, r) => a + (r.gain || 0), 0)
           return (
-            <VStack key={d} gap={2}>
-              {di > 0 && <Divider/>}
+            <Card key={d} variant={di % 2 === 0 ? 'muted' : 'transparent'} padding={3}><VStack gap={2}>
               <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
-                <Text weight="bold" hasTabularNumbers>{dayLabel(d)}</Text>
+                <Text type="large" weight="bold" hasTabularNumbers>{dayLabel(d)}</Text>
                 {dayBuys.some(r => !isHq(r.b.src)) && <Badge variant={dayGain >= 0 ? 'success' : 'error'} label={`이 날 본사 대비 ${signWon(dayGain)}`}/>}
               </HStack>
               {dayBuys.length > 0 && (
@@ -663,7 +662,7 @@ export default function ConsumptionAnalysis() {
                   })}
                 </List>
               )}
-            </VStack>
+            </VStack></Card>
           )
         })}
       </LedgerCard>
