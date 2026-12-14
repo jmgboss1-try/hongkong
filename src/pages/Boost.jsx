@@ -26,6 +26,8 @@ import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
 import BoostGuide from '../components/BoostGuide'
+import { RulesGrid, ExtraPreview } from '../components/BoostRulesEditor'
+import { gridFromRules, rulesFromGrid, gridProblem } from '../lib/boostGrid'
 import { DateInput } from '@astryxdesign/core/DateInput'
 
 const pad = n => String(n).padStart(2, '0')
@@ -39,7 +41,6 @@ const dayLabel = (ym, dd) => `${+ym.slice(5,7)}/${+dd} (${DAYS_KR[new Date(+ym.s
 const hoursLabel = m => m >= 60 ? `${Math.floor(m/60)}시간${m%60 ? ` ${m%60}분` : ''}` : `${m}분`
 const manLabel = n => n >= 10000 && n % 10000 === 0 ? `${(n / 10000).toLocaleString('ko-KR')}만 원` : won(n)
 const DEFAULT_NOTICE = '매출 흐름에 맞춰 조건은 언제든 바뀔 수 있어요. 매출이 꾸준히 목표를 넘으면 목표도 함께 올라가요.'
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 const moneyShow = v => v === '' || v == null ? '' : (+v).toLocaleString('ko-KR')
 const moneyIn = v => String(v).replace(/[^0-9]/g, '')
 
@@ -53,6 +54,7 @@ export default function Boost() {
   const [allRules, setAllRules] = useState(false)  // '지금 부스트 조건'에 다른 요일 조건도 보기
   const [tabPick, setTab] = useState('')        // 고른 탭. 비어 있으면 설정의 '처음 보이는 탭' (기본 가이드)
   const [edit, setEdit] = useState(null)        // 설정 편집 사본
+  const [sPart, setSPart] = useState('rules')   // 설정 안 나누기
   const [busy, setBusy] = useState(false)
   const [priv, setPriv] = useState({})         // uid → 개인 정보 (시급). 사장님은 전원, 직원은 본인만
   const [streaks, setStreaks] = useState({})   // uid → 이 달 시작 기준 연속 개근 개월
@@ -156,8 +158,7 @@ export default function Boost() {
     setBusy(false)
   }
   // ── 설정 (사장님) ──
-  const openSettings = () => setEdit(JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), exclude: cfg.exclude || [], firstTab: cfg.firstTab || 'guide', rules: cfg.rules || [] })))
-  const setRule = (id, patch) => setEdit(e => ({ ...e, rules: e.rules.map(r => r.id === id ? { ...r, ...patch } : r) }))
+  const openSettings = () => { setEdit({ ...JSON.parse(JSON.stringify({ split: cfg.split, penaltyPct: cfg.penaltyPct, notice: cfg.notice || '', startDate: boostStart(cfg), extra: extraOf(cfg), exclude: cfg.exclude || [], firstTab: cfg.firstTab || 'guide', rules: cfg.rules || [] })), grid: gridFromRules(cfg.rules) }); setSPart('rules') }
   async function saveSettings() {
     const clean = {
       split: edit.split || DEFAULT_BOOST.split,
@@ -167,10 +168,10 @@ export default function Boost() {
       notice: (edit.notice || '').trim(),
       exclude: (edit.exclude || []).filter(Boolean),
       firstTab: edit.firstTab || 'guide',
-      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, days: r.days || 'all', threshold: +r.threshold, step1: isTwoStep(r) ? +r.step1 : 0, kind: 'wage', amount: +r.amount, on: r.on !== false })),
+      rules: rulesFromGrid(edit.grid),
     }
-    const badStep = edit.rules.find(r => +r.step1 > 0 && +r.threshold > 0 && +r.step1 >= +r.threshold)
-    if (badStep && !window.confirm(`'${badStep.name || SLOT_LABEL[badStep.slot]}' 조건의 1단계 기준이 2단계 기준보다 작지 않아요. 1단계 없이 (한 번에 둘 다) 저장할까요?`)) return
+    if (gridProblem(edit.grid)) return
+    if (!clean.rules.length && !window.confirm('목표가 하나도 없어요. 이대로 저장하면 부스트가 없어져요. 저장할까요?')) return
     setBusy(true)
     clean.history = nextHistory(cfg, clean, todayStr)   // 오늘부터 이 설정, 지난 날은 그날 설정 그대로
     try { await setDoc(doc(db, 'boost', 'config'), clean); setCfg({ ...DEFAULT_BOOST, ...clean }); setEdit(null); setMsg('부스트 조건을 저장했어요') }
@@ -402,24 +403,16 @@ export default function Boost() {
 
       {tab === 'settings' && isOwner && (
         <LedgerCard title="부스트 설정" right={!edit && <Button size="sm" label="고치기" onClick={openSettings}/>}>
-          {!edit ? <Text color="secondary">'고치기'를 눌러 오전·오후를 나누는 시각, 지각·조퇴 때 받는 비율, 부스트 조건을 바꿔요.</Text> : (
+          {!edit ? (
+            <VStack gap={2}>
+              {rules.length ? rules.map(r => <Text key={r.id} type="supporting">{ruleText(r)}</Text>) : <Text color="secondary">아직 조건이 없어요.</Text>}
+              <Text type="supporting" color="secondary">'고치기'를 눌러 목표 매출, 개근·근속 %, 뺄 직원 등을 바꿔요.</Text>
+            </VStack>
+          ) : (
             <VStack gap={3}>
-              <HStack gap={3} wrap="wrap" vAlign="end">
-                <VStack gap={1}><Text type="label">오전·오후 나누는 시각</Text><TimeSelect value={edit.split} onChange={v => setEdit(e => ({ ...e, split: v }))} label="나누는 시각" step={30}/></VStack>
-                <TextInput label="지각·조퇴한 날 받는 비율 (%)" inputMode="numeric" width={200} value={String(edit.penaltyPct ?? '')} onChange={v => setEdit(e => ({ ...e, penaltyPct: moneyIn(v) }))}/>
-              </HStack>
-              <Card variant="muted">
-                <VStack gap={2}>
-                  <Text weight="bold">부스트에서 뺄 직원</Text>
-                  <Text type="supporting" color="secondary">체크한 직원은 조건이 달성돼도 부스트를 받지 않아요 (그 직원 화면에는 '이번엔 부스트 대상이 아니에요'가 보여요). 날짜와 상관없이 그 직원의 모든 달 부스트 계산에서 빠지고, 체크를 풀면 다시 계산돼요. 이미 상여에 넣은 돈은 그대로예요.</Text>
-                  <HStack gap={3} wrap="wrap">
-                    {staff.map(u => (
-                      <CheckboxInput key={u.uid} label={u.name || '이름 없음'} value={(edit.exclude || []).includes(u.uid)}
-                        onChange={v => setEdit(e => ({ ...e, exclude: v ? [...new Set([...(e.exclude || []), u.uid])] : (e.exclude || []).filter(x => x !== u.uid) }))}/>
-                    ))}
-                  </HStack>
-                </VStack>
-              </Card>
+              <PillTabs label="설정 나누기" value={sPart} onChange={setSPart} items={[['rules', '조건'], ['extra', '개근·근속 %'], ['people', '뺄 직원'], ['etc', '그 밖에']]}/>
+              {sPart === 'rules' && <RulesGrid g={edit.grid} set={p => setEdit(e => ({ ...e, grid: { ...e.grid, ...p } }))}/>}
+              {sPart === 'extra' && <>
               <Card variant="muted">
                 <VStack gap={2}>
                   <Text weight="bold">오래·성실하게 일한 사람 추가 (%)</Text>
@@ -439,45 +432,42 @@ export default function Boost() {
                     <TextInput label="지난달 개근 못 했을 때: 근속 몇 개월 이상" inputMode="numeric" width={260} value={String(edit.extra.noPerfect?.months ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, noPerfect: { ...(e.extra.noPerfect || {}), months: moneyIn(v) } } }))}/>
                     <TextInput label="추가 (%)" inputMode="numeric" width={100} value={String(edit.extra.noPerfect?.pct ?? '')} onChange={v => setEdit(e => ({ ...e, extra: { ...e.extra, noPerfect: { ...(e.extra.noPerfect || {}), pct: moneyIn(v) } } }))}/>
                   </HStack>
+                  <ExtraPreview extra={edit.extra}/>
                   <Text type="supporting" color="secondary">지난달 개근이면 연속 개근과 근속 중 가장 높은 단계를 더해서 붙여요. 개근을 못 했으면 위 근속 한 줄만 붙어요. 근속 12개월 = 1년.</Text>
                 </VStack>
               </Card>
+              </>}
+              {sPart === 'people' && <>
+              <Card variant="muted">
+                <VStack gap={2}>
+                  <Text weight="bold">부스트에서 뺄 직원</Text>
+                  <Text type="supporting" color="secondary">체크한 직원은 조건이 달성돼도 부스트를 받지 않아요 (그 직원 화면에는 '이번엔 부스트 대상이 아니에요'가 보여요). 날짜와 상관없이 그 직원의 모든 달 부스트 계산에서 빠지고, 체크를 풀면 다시 계산돼요. 이미 상여에 넣은 돈은 그대로예요.</Text>
+                  <HStack gap={3} wrap="wrap">
+                    {staff.map(u => (
+                      <CheckboxInput key={u.uid} label={u.name || '이름 없음'} value={(edit.exclude || []).includes(u.uid)}
+                        onChange={v => setEdit(e => ({ ...e, exclude: v ? [...new Set([...(e.exclude || []), u.uid])] : (e.exclude || []).filter(x => x !== u.uid) }))}/>
+                    ))}
+                  </HStack>
+                </VStack>
+              </Card>
+              </>}
+              {sPart === 'etc' && <>
+              <HStack gap={3} wrap="wrap" vAlign="end">
+                <VStack gap={1}><Text type="label">오전·오후 나누는 시각</Text><TimeSelect value={edit.split} onChange={v => setEdit(e => ({ ...e, split: v }))} label="나누는 시각" step={30}/></VStack>
+                <TextInput label="지각·조퇴한 날 받는 비율 (%)" inputMode="numeric" width={200} value={String(edit.penaltyPct ?? '')} onChange={v => setEdit(e => ({ ...e, penaltyPct: moneyIn(v) }))}/>
+              </HStack>
               <HStack><Selector label="부스트 탭을 열면 처음 보이는 화면" width={260} value={edit.firstTab || 'guide'} onChange={v => v && setEdit(e => ({ ...e, firstTab: v }))}
                 options={[{ value: 'guide', label: '가이드' }, { value: 'today', label: '오늘' }, { value: 'month', label: '모두의 부스트' }, { value: 'calc', label: '계산기' }]}/></HStack>
               <HStack><DateInput label="공개일 (이 날부터 직원에게 보이고 부스트를 셈)" value={edit.startDate || ''} onChange={v => setEdit(e => ({ ...e, startDate: v || '' }))}/></HStack>
               <TextInput label="맨 위 안내 문구" isOptional placeholder={DEFAULT_NOTICE} value={edit.notice || ''} onChange={v => setEdit(e => ({ ...e, notice: v }))}/>
               <Text type="supporting" color="secondary">나누는 시각은 미들 매출을 적는 때쯤으로 맞추세요. 그 전에 일한 시간은 오전 타임, 그 뒤는 오후 타임으로 계산해요.</Text>
-              {edit.rules.map((r, i) => (
-                <Card key={r.id} variant="muted">
-                  <VStack gap={2}>
-                    <HStack gap={2} wrap="wrap" vAlign="end">
-                      <TextInput label={`조건 ${i + 1} 이름`} isOptional placeholder="오전 대박" width={150} value={r.name || ''} onChange={v => setRule(r.id, { name: v })}/>
-                      <Selector label="요일" value={r.days || 'all'} onChange={v => v && setRule(r.id, { days: v })} options={[{ value: 'all', label: '매일' }, { value: 'weekday', label: '평일 (월~금)' }, { value: 'sat', label: '토요일' }, { value: 'event', label: '할인·이벤트 기간' }]}/>
-                      <Selector label="타임" value={r.slot} onChange={v => v && setRule(r.id, { slot: v })} options={[{ value: 'am', label: '오전 타임' }, { value: 'pm', label: '오후 타임' }, { value: 'day', label: '하루 전체' }]}/>
-                    </HStack>
-                    <HStack gap={2} wrap="wrap" vAlign="end">
-                      <TextInput label="1단계 기준 매출 (개근·근속 %)" isOptional placeholder="비우면 한 번에" inputMode="numeric" width={210} value={+r.step1 ? moneyShow(r.step1) : (r.step1 === 0 || r.step1 === "0" ? "" : moneyShow(r.step1))} onChange={v => setRule(r.id, { step1: moneyIn(v) })}/>
-                      <TextInput label={+r.step1 > 0 ? '2단계 기준 매출 (시급 +)' : '기준 매출 (원)'} inputMode="numeric" width={190} value={moneyShow(r.threshold)} onChange={v => setRule(r.id, { threshold: moneyIn(v) })}/>
-                    </HStack>
-                    <HStack gap={2} wrap="wrap" vAlign="end">
-                      <TextInput label="시급에 더할 금액 (원)" inputMode="numeric" width={160} value={moneyShow(r.amount)} onChange={v => setRule(r.id, { amount: moneyIn(v) })}/>
-                      <CheckboxInput label="켜기" value={r.on !== false} onChange={v => setRule(r.id, { on: v })}/>
-                      {(r.days || 'all') !== 'sat' && r.days !== 'event' && <Button size="sm" label="토요일용으로 복사" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules.map(x => x.id === r.id && (x.days || 'all') === 'all' ? { ...x, days: 'weekday' } : x), { ...r, id: newId(), name: r.name ? `${r.name} (토)` : '', days: 'sat' }] }))}/>}
-                      {r.days !== 'event' && <Button size="sm" label="이벤트용으로 복사" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { ...r, id: newId(), name: r.name ? `${r.name} (이벤트)` : '', days: 'event' }] }))}/>}
-                      <Button size="sm" variant="ghost" label="이 조건 빼기" onClick={() => setEdit(e => ({ ...e, rules: e.rules.filter(x => x.id !== r.id) }))}/>
-                    </HStack>
-                    {+r.threshold > 0 && +r.amount > 0 && <Text type="supporting" color="secondary">{ruleText(r)}</Text>}
-                    {+r.step1 > 0 && +r.threshold > 0 && +r.step1 >= +r.threshold && <Text type="supporting" weight="bold" color="accent">1단계 기준은 2단계 기준보다 작아야 해요.</Text>}
-                  </VStack>
-                </Card>
-              ))}
-              <Text type="supporting" color="secondary">단계로 나누기: '1단계 기준 매출'을 넣으면 그 매출을 넘었을 때 개근·근속 %만 붙고, 2단계 기준까지 넘으면 모두에게 시급 +금액이 더 붙어요. 비워 두면 지금처럼 기준 하나를 넘을 때 둘 다 붙어요.</Text>
-              <Text type="supporting" color="secondary">'할인·이벤트 기간' 조건은 매출분석의 할인·이벤트 일정에서 '부스트 따로 적용'을 체크한 기간에만 쓰여요. 그 기간에는 평소 조건 대신 이벤트용 조건만 적용하고, 이벤트용 조건이 없으면 평소 조건 그대로예요.</Text>
-              <HStack><Button size="sm" label="+ 조건" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { id: newId(), name: '', slot: 'am', days: 'all', threshold: '', kind: 'wage', amount: '', on: true }] }))}/></HStack>
+              </>}
+              {gridProblem(edit.grid) && <Banner status="error" title={gridProblem(edit.grid)}/>}
               <HStack gap={2}>
-                <Button variant="primary" label="저장" isDisabled={busy} onClick={saveSettings}/>
+                <Button variant="primary" label="저장" isDisabled={busy || !!gridProblem(edit.grid)} onClick={saveSettings}/>
                 <Button variant="ghost" label="취소" onClick={() => setEdit(null)}/>
               </HStack>
+              <Text type="supporting" color="secondary">저장하면 오늘부터 새 설정으로 계산해요. 지난 날은 그날 설정 그대로예요.</Text>
             </VStack>
           )}
         </LedgerCard>
