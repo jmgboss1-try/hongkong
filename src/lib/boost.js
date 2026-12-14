@@ -57,6 +57,9 @@ export function rulesOn(rules, date, ev) {
 }
 export const hasEventRules = rules => (rules || []).some(r => r.days === 'event')
 export const dayTag = r => (r?.days && r.days !== 'all' ? `${DAY_TYPES[r.days]} ` : '')
+// 단계 부스트: step1(1단계 기준, 원)을 넘으면 개근·근속 % 만, threshold(2단계)까지 넘으면 시급 +amount 도. step1 이 없으면 threshold 하나에 둘 다
+export const step1Of = r => (+r?.step1 > 0 && +r.step1 < +r.threshold ? +r.step1 : +r?.threshold || 0)
+export const isTwoStep = r => +r?.step1 > 0 && +r.step1 < +r.threshold
 export const hasDayRules = rules => (rules || []).some(r => r.days === 'weekday' || r.days === 'sat')
 const toMin = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0) }
 // 그 달 기본 시급 (wageHistory 에서 그 달 이전 가장 최근 것). 개인 정보라 사장님·본인만 알 수 있음
@@ -185,7 +188,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
     const split = dc?.split || DEFAULT_BOOST.split
     const pct = dc?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
     const s = days[dd]
-    const list = rules.map(rule => ({ rule, sales: s?.[rule.slot] || 0, hit: (s?.[rule.slot] || 0) >= +rule.threshold, people: [] }))
+    const list = rules.map(rule => { const sales = s?.[rule.slot] || 0, full = sales >= +rule.threshold; return { rule, sales, hit: sales >= step1Of(rule), full, step: full ? 2 : 1, people: [] } })
     const hits = list.filter(x => x.hit)
     if (!hits.length) { byDay[dd] = list; continue }
     const excluded = new Set(cfg?.exclude || [])   // 사장님이 부스트에서 뺀 직원
@@ -200,11 +203,12 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
       const m = { am: minsFor(rec, 'am', split, now), pm: minsFor(rec, 'pm', split, now) }
       m.day = minsFor(rec, 'day', split, now)
       const extraFor = mins => bonus > 0 && baseWage > 0 ? Math.round(baseWage * bonus / 100 * mins / 60 * k) : 0
-      const baseFor = (rule, mins) => Math.round(+rule.amount * mins / 60 * k)
-      const dayHits = hits.filter(x => x.rule.slot === 'day' && m.day > 0)
+      const baseFor = (x, mins) => x.full ? Math.round(+x.rule.amount * mins / 60 * k) : 0   // 시급 +는 2단계까지 넘었을 때만
+      const ok = x => x.full || bonus > 0   // 1단계만 넘은 조건은 개근·근속 % 가 있는 사람만 받음
+      const dayHits = hits.filter(x => x.rule.slot === 'day' && m.day > 0 && ok(x))
       // 오전·오후는 둘 중 하나만: 그 사람이 더 많이 받는 쪽 (같으면 오전). 하루 전체 조건은 따로 더 받음
-      const slotPay = sl => hits.filter(x => x.rule.slot === sl && m[sl] > 0).reduce((a, x) => a + baseFor(x.rule, m[sl]), 0) + (dayHits.length ? 0 : extraFor(m[sl]))
-      const amHits = hits.filter(x => x.rule.slot === 'am' && m.am > 0), pmHits = hits.filter(x => x.rule.slot === 'pm' && m.pm > 0)
+      const slotPay = sl => hits.filter(x => x.rule.slot === sl && m[sl] > 0 && ok(x)).reduce((a, x) => a + baseFor(x, m[sl]), 0) + (dayHits.length ? 0 : extraFor(m[sl]))
+      const amHits = hits.filter(x => x.rule.slot === 'am' && m.am > 0 && ok(x)), pmHits = hits.filter(x => x.rule.slot === 'pm' && m.pm > 0 && ok(x))
       const pick = amHits.length && pmHits.length ? (slotPay('pm') > slotPay('am') ? 'pm' : 'am') : amHits.length ? 'am' : pmHits.length ? 'pm' : null
       const skipped = amHits.length && pmHits.length ? (pick === 'am' ? 'pm' : 'am') : null
       const paidList = [...dayHits, ...(pick === 'am' ? amHits : pick === 'pm' ? pmHits : [])]
@@ -213,9 +217,9 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
         const rule = x.rule, mins = m[rule.slot]
         const extraMins = extraLeft ? (dayHits.length ? m.day : m[pick]) : 0
         extraLeft = false
-        const base = baseFor(rule, mins), extra = extraFor(extraMins)
+        const base = baseFor(x, mins), extra = extraFor(extraMins)
         const wage = base + extra, points = 0   // 보상은 시급 추가만
-        const item = { uid, mins, half, late, left, bonus, base, extra, extraMins, baseWage, wage, points, skipped }
+        const item = { uid, mins, half, late, left, bonus, base, extra, extraMins, baseWage, wage, points, skipped, step: x.step }
         x.people.push(item)
         const u = byUid[uid] || (byUid[uid] = { wage: 0, base: 0, extra: 0, points: 0, items: [] })
         u.wage += wage; u.base += base; u.extra += extra
@@ -228,7 +232,10 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
 }
 const minsFor = (rec, slot, split, now) => minutesInSlot(rec, slot, split, now)
 
-export const ruleText = r => `${dayTag(r)}${SLOT_LABEL[r.slot] || ''} 매출 ${Math.round(+r.threshold || 0).toLocaleString('ko-KR')}원 넘으면 시급 +${(+r.amount || 0).toLocaleString('ko-KR')}원`
+const wonT = n => `${Math.round(+n || 0).toLocaleString('ko-KR')}원`
+export const ruleText = r => isTwoStep(r)
+  ? `${dayTag(r)}${SLOT_LABEL[r.slot] || ''} 매출 ${wonT(r.step1)} 넘으면 개근·근속 %, ${wonT(r.threshold)}까지 넘으면 시급 +${wonT(r.amount)} 더`
+  : `${dayTag(r)}${SLOT_LABEL[r.slot] || ''} 매출 ${wonT(r.threshold)} 넘으면 시급 +${wonT(r.amount)}`
 
 // 시급 부스트를 그 달 상여에 넣기 (bonuses/{ym} 에 id 'boost-…' 로, 이미 넣은 만큼은 빼고). rows: [{uid, amount}] 새로 넣을 금액
 export const isBoostBonus = b => String(b?.id || '').startsWith('boost-')
@@ -250,16 +257,20 @@ export const NEAR_PCT = 90
 const manWon = n => n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만 원` : `${Math.round(n).toLocaleString('ko-KR')}원`
 export function nearMissNotices(rules, s, hitSlots) {
   const out = [], seen = new Set()
-  const cand = rules.filter(r => !hitSlots.has(r.slot) && (s?.[r.slot] || 0) < +r.threshold && (s?.[r.slot] || 0) >= +r.threshold * NEAR_PCT / 100)
-    .sort((a, b) => (s[b.slot] / +b.threshold) - (s[a.slot] / +a.threshold))
-  for (const r of cand) {
+  // 단계 조건: 1단계를 아직 못 넘었으면 1단계, 넘었으면 2단계 목표와 비교
+  const goalOf = r => { const sales = s?.[r.slot] || 0, two = isTwoStep(r) && sales >= step1Of(r); return { r, sales, goal: two ? +r.threshold : step1Of(r), stage: isTwoStep(r) ? (two ? 2 : 1) : 0 } }
+  const cand = rules.filter(r => !hitSlots.has(r.slot)).map(goalOf).filter(g => g.sales < g.goal && g.sales >= g.goal * NEAR_PCT / 100)
+    .sort((a, b) => (b.sales / b.goal) - (a.sales / a.goal))
+  for (const { r, sales, goal, stage } of cand) {
     if (seen.has(r.slot)) continue
     seen.add(r.slot)
-    const sales = s[r.slot], pct = Math.floor(sales / +r.threshold * 100), short = +r.threshold - sales
+    const pct = Math.floor(sales / goal * 100), short = goal - sales
     const when = r.slot === 'day' ? '어제 하루 매출이' : `어제 ${SLOT_LABEL[r.slot]} 매출이`
+    const who = r.slot === 'day' ? '그날' : '그 타임에'
+    const what = stage === 1 ? `넘었으면 ${who} 일한 사람은 개근·근속 % 부스트를 받았어요.` : `넘었으면 ${who} 일한 사람 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원이었어요.`
     out.push({ id: 'near' + r.slot, status: 'warning',
-      title: `아쉬워요! ${when} 목표의 ${pct}%였어요`,
-      description: `목표 ${manWon(+r.threshold)}까지 ${manWon(short)} 모자랐어요. 넘었으면 ${r.slot === 'day' ? '그날' : '그 타임에'} 일한 사람 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원이었어요. 오늘은 꼭 넘겨 봐요!` })
+      title: `아쉬워요! ${when} ${stage === 1 ? '1단계 ' : stage === 2 ? '2단계 ' : ''}목표의 ${pct}%였어요`,
+      description: `목표 ${manWon(goal)}까지 ${manWon(short)} 모자랐어요. ${what} 오늘은 꼭 넘겨 봐요!` })
   }
   return out
 }

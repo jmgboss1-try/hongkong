@@ -14,13 +14,30 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
-import { computeBoost, bonusParts, SLOT_LABEL, rulesOn, hasDayRules, hasEventRules, dayTag } from '../lib/boost'
+import { computeBoost, bonusParts, SLOT_LABEL, rulesOn, hasDayRules, hasEventRules, isTwoStep, step1Of, ruleText } from '../lib/boost'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 const num = v => String(v).replace(/[^0-9]/g, '')
 const commas = v => v === '' || v == null ? '' : (+v).toLocaleString('ko-KR')
 const hoursLabel = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`
 const D = { y: 2099, m: 0, d: 5 }   // 계산용 가짜 날 (공개일 뒤)
+// 조건 달성 값: false / 'step1' (1단계만) / true (끝까지). 그 값만큼 매출을 넣음
+const salesFor = (r, v) => v === 'step1' && isTwoStep(r) ? step1Of(r) : v ? +r.threshold : 0
+// 달성한 조건 고르기: 한 단계 조건은 체크, 두 단계 조건은 안 넘음 / 1단계만 / 2단계까지
+function RuleHit({ rule: x, value, onChange }) {
+  const name = `${x.name || SLOT_LABEL[x.slot]} (${ruleText(x)})`
+  if (!isTwoStep(x)) return <CheckboxInput label={name} value={!!value} onChange={onChange}/>
+  return (
+    <VStack gap={1}>
+      <Text type="supporting">{name}</Text>
+      <SegmentedControl label={`${x.name || SLOT_LABEL[x.slot]} 달성`}  size="sm" value={value === 'step1' ? 'step1' : value ? 'full' : 'none'} onChange={v => v && onChange(v === 'step1' ? 'step1' : v === 'full')}>
+        <SegmentedControlItem value="none" label="못 넘음"/>
+        <SegmentedControlItem value="step1" label="1단계만"/>
+        <SegmentedControlItem value="full" label="2단계까지"/>
+      </SegmentedControl>
+    </VStack>
+  )
+}
 
 // rules: 지금 켜진 조건 / me: { wage, streak, tenureM } 본인 값 (없으면 빈칸) / people: 사장님용 [{uid, name, wage, streak, tenureM}]
 export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
@@ -49,7 +66,7 @@ export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
   let inD = toD(f.start), outD = toD(f.end); if (outD <= inD) outD = new Date(outD.getTime() + 86400000)
   const hitRules = (rules || []).filter(r => f.hit[r.id])
   const sales = { am: 0, pm: 0, day: 0 }
-  for (const r of rules || []) if (f.hit[r.id]) sales[r.slot] = Math.max(sales[r.slot], +r.threshold)
+  for (const r of rules || []) if (f.hit[r.id]) sales[r.slot] = Math.max(sales[r.slot], salesFor(r, f.hit[r.id]))
   const join = new Date(D.y, D.m - (+f.tenure || 0), D.d)
   const joinDate = `${join.getFullYear()}-${String(join.getMonth() + 1).padStart(2, '0')}-${String(join.getDate()).padStart(2, '0')}`
   const rec = { in: inD, out: outD, schedStart: f.late ? (() => { const t = new Date(inD.getTime() - 10 * 60000); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` })() : f.start }
@@ -92,7 +109,7 @@ export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
           <VStack gap={1}>
             <Text type="label">그날 달성한 조건</Text>
             {(rules || []).length === 0 ? <Text type="supporting" color="secondary">아직 조건이 없어요.</Text> : (rules || []).map(x => (
-              <CheckboxInput key={x.id} label={`${x.name || SLOT_LABEL[x.slot]} (${dayTag(x)}${SLOT_LABEL[x.slot]} ${(+x.threshold).toLocaleString('ko-KR')}원 넘으면 시급 +${(+x.amount).toLocaleString('ko-KR')}원)`} value={!!f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
+              <RuleHit key={x.id} rule={x} value={f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
             ))}
           </VStack>
           <HStack gap={2} wrap="wrap" vAlign="end">
@@ -150,7 +167,7 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
   const salesOn = dd => {
     const x = { am: 0, pm: 0, day: 0 }
     const ev = !!data?.ev?.[dd]
-    for (const r of rulesOn(rules, `${f.ym}-${dd}`, ev)) if (f.hit[r.id]) x[r.slot] = Math.max(x[r.slot], +r.threshold)
+    for (const r of rulesOn(rules, `${f.ym}-${dd}`, ev)) if (f.hit[r.id]) x[r.slot] = Math.max(x[r.slot], salesFor(r, f.hit[r.id]))
     return ev ? { ...x, ev: true } : x
   }
   const recs = Object.entries(data?.att || {}).filter(([dd, r]) => /^\d{2}$/.test(dd) && r?.in && r?.out).sort((a, b) => a[0] < b[0] ? -1 : 1)
@@ -192,7 +209,7 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
           <VStack gap={1}>
             <Text type="label">이런 조건을 달성한 날이라면</Text>
             {(rules || []).map(x => (
-              <CheckboxInput key={x.id} label={`${x.name || SLOT_LABEL[x.slot]} (${dayTag(x)}${SLOT_LABEL[x.slot]} ${(+x.threshold).toLocaleString('ko-KR')}원 넘으면 시급 +${(+x.amount).toLocaleString('ko-KR')}원)`} value={!!f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
+              <RuleHit key={x.id} rule={x} value={f.hit[x.id]} onChange={v => set({ hit: { ...f.hit, [x.id]: v } })}/>
             ))}
           </VStack>
           <TextInput label={`그런 날이 며칠이면 (근무한 날 ${worked}일 중)`} inputMode="numeric" width={220} value={f.days} onChange={v => set({ days: num(v) })}/>

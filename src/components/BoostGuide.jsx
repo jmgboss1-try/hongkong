@@ -7,7 +7,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { useState } from 'react'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { SLOT_LABEL, extraOf, bonusParts, boostStart, dayTag } from '../lib/boost'
+import { SLOT_LABEL, extraOf, bonusParts, boostStart, dayTag, isTwoStep, step1Of } from '../lib/boost'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 const man = n => n >= 10000 && n % 10000 === 0 ? `${(n / 10000).toLocaleString('ko-KR')}만 원` : won(n)
@@ -84,8 +84,11 @@ export default function BoostGuide({ cfg, rules }) {
         <VStack gap={4}>
           <Rule n={1} title="조건: 이 매출을 넘으면">
             {rules.length === 0 ? <P>아직 조건이 없어요. 사장님이 정하면 여기에 나와요.</P> : rules.map(r => (
-              <P key={r.id}>{`${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
+              <P key={r.id}>{isTwoStep(r)
+                ? `${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(step1Of(r))} 넘으면 → 1단계: 개근·근속 % 부스트 / ${man(+r.threshold)}까지 넘으면 → 2단계: 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원 더`
+                : `${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
             ))}
+            {rules.some(isTwoStep) && <P>두 단계로 나뉜 조건은 1단계를 넘으면 개근·근속 %가 있는 사람(지난달 개근했거나 오래 일한 사람)이 먼저 받아요. 2단계까지 넘으면 그 타임에 일한 모두에게 조건 시급이 더 붙어요. 개근·근속이 쌓일수록 1단계부터 받을 수 있어요.</P>}
             {rules.some(r => r.days === 'event') && <P>할인·이벤트 기간에는 매장이 할인을 부담해서 매출이 같아도 남는 돈이 적어요. 그래서 그 기간엔 '이벤트 기간' 조건만 적용돼요. 오늘이 이벤트 기간이면 '오늘' 탭에 따로 알려 줘요.</P>}
           </Rule>
         </VStack>

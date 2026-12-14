@@ -12,7 +12,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { db } from '../firebase'
 import { doc, getDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore'
 import { loadMyPayslip, loadMyPrivate } from '../lib/privateInfo'
-import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, rulesOn, nearMissNotices } from '../lib/boost'
+import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, rulesOn, nearMissNotices, step1Of } from '../lib/boost'
 import { certStatus } from '../lib/healthCert'
 import { PhotoThumbs } from '../astryx/PhotoField'
 import { uniformLabel } from '../lib/uniform'
@@ -32,19 +32,26 @@ async function boostYesterday(uid, now) {
   const dc = cfgOnDate(cfg, date)
   const s = month?.days?.[dd]
   const active = rulesOn((dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0), date, s?.ev)
-  const hits = active.filter(r => (s?.[r.slot] || 0) >= +r.threshold)
-  const near = nearMissNotices(active, s, new Set(hits.map(r => r.slot)))
-  if (!hits.length) return near
+  const full = active.filter(r => (s?.[r.slot] || 0) >= +r.threshold)   // 시급 +까지 (2단계 또는 한 단계 조건)
+  const part = active.filter(r => !full.includes(r) && (s?.[r.slot] || 0) >= step1Of(r))   // 1단계만 (개근·근속 %)
+  const near = nearMissNotices(active, s, new Set(full.map(r => r.slot)))
+  const partOnly = part.filter(p => !full.some(f => f.slot === p.slot))
+  const slotName = [...new Set(partOnly.map(r => r.slot))].map(sl => sl === 'day' ? '하루 매출' : SLOT_LABEL[sl]).join('·')
+  const partNote = partOnly.length
+    ? [{ id: 'boost1', status: 'success', title: `어제 ${slotName} 1단계 목표를 넘었어요!`, description: '그 타임에 일한 사람 중 개근·근속 %가 있는 사람은 부스트를 받아요. 2단계까지 넘으면 모두 시급 +도 붙어요!' }]
+    : []
+  const hits = full
+  if (!hits.length) return [...partNote, ...near]
   const slots = [...new Set(hits.map(r => r.slot))].sort((a, b) => ['am', 'pm', 'day'].indexOf(a) - ['am', 'pm', 'day'].indexOf(b))
   const split = dc?.split || DEFAULT_BOOST.split
   const excluded = new Set(cfg?.exclude || [])
   const worked = u => slots.some(sl => minutesInSlot(att?.[u]?.[dd], sl, split, now) > 0)
   const people = Object.keys(att || {}).filter(u => !u.startsWith('_') && !excluded.has(u) && worked(u))
-  if (!people.length) return near
+  if (!people.length) return [...partNote, ...near]
   const when = slots.includes('day') ? '어제' : `어제 ${slots.map(sl => SLOT_LABEL[sl].replace(' 타임', '')).join('·')} 타임에`
   return [people.includes(uid)
     ? { id: 'boost', status: 'success', title: `축하해요! ${when} 목표 매출을 달성해서 부스트 시급을 받았어요`, description: '함께 만든 결과예요. 오늘도 화이팅!' }
-    : { id: 'boost', status: 'success', title: `${when} 목표 매출을 달성해서 부스트 시급을 받은 사람이 ${people.length}명 있어요!`, description: '오늘은 우리 차례! 오늘도 화이팅!' }, ...near]
+    : { id: 'boost', status: 'success', title: `${when} 목표 매출을 달성해서 부스트 시급을 받은 사람이 ${people.length}명 있어요!`, description: '오늘은 우리 차례! 오늘도 화이팅!' }, ...partNote, ...near]
 }
 
 // 분실물: 보관 중이고 내가 아직 확인 안 한 것 (내가 적은 것, 입사 전 것은 빼고). 확인할 때까지 매번 보여 줌

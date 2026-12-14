@@ -21,7 +21,7 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, rulesOn, dayTag, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, rulesOn, dayTag, computeBoost, ruleText, isTwoStep, step1Of, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
@@ -167,8 +167,10 @@ export default function Boost() {
       notice: (edit.notice || '').trim(),
       exclude: (edit.exclude || []).filter(Boolean),
       firstTab: edit.firstTab || 'guide',
-      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, days: r.days || 'all', threshold: +r.threshold, kind: 'wage', amount: +r.amount, on: r.on !== false })),
+      rules: edit.rules.filter(r => +r.threshold > 0 && +r.amount > 0).map(r => ({ id: r.id, name: (r.name || '').trim(), slot: r.slot, days: r.days || 'all', threshold: +r.threshold, step1: isTwoStep(r) ? +r.step1 : 0, kind: 'wage', amount: +r.amount, on: r.on !== false })),
     }
+    const badStep = edit.rules.find(r => +r.step1 > 0 && +r.threshold > 0 && +r.step1 >= +r.threshold)
+    if (badStep && !window.confirm(`'${badStep.name || SLOT_LABEL[badStep.slot]}' 조건의 1단계 기준이 2단계 기준보다 작지 않아요. 1단계 없이 (한 번에 둘 다) 저장할까요?`)) return
     setBusy(true)
     clean.history = nextHistory(cfg, clean, todayStr)   // 오늘부터 이 설정, 지난 날은 그날 설정 그대로
     try { await setDoc(doc(db, 'boost', 'config'), clean); setCfg({ ...DEFAULT_BOOST, ...clean }); setEdit(null); setMsg('부스트 조건을 저장했어요') }
@@ -184,7 +186,7 @@ export default function Boost() {
   }).filter(b => b.n > 0).sort((a, b) => b.n - a.n || String(nameOf(a.uid)).localeCompare(String(nameOf(b.uid)), 'ko'))
   const rewardText = x => `+${won(x.wage)}`
   // 조건 시급(시간당 + 금액) 몫과 개근·근속 % 몫을 나눠 보여 줌
-  const splitText = x => x.extra > 0 ? `+${won(x.wage)} (조건 시급 ${won(x.base)} + 개근·근속 ${won(x.extra)})` : `+${won(x.wage)} (조건 시급 ${won(x.base)})`
+  const splitText = x => !x.base && x.extra > 0 ? `+${won(x.wage)} (1단계 개근·근속 %)` : x.extra > 0 ? `+${won(x.wage)} (조건 시급 ${won(x.base)} + 개근·근속 ${won(x.extra)})` : `+${won(x.wage)} (조건 시급 ${won(x.base)})`
   const tabs = [['guide', '가이드'], ...(isOwner ? [['today', '오늘'], ['month', '모두의 부스트'], ['people', '직원별'], ['calc', '계산기'], ['settings', '설정']] : isStore ? [['today', '오늘'], ['month', '모두의 부스트'], ['calc', '계산기']] : [['today', '오늘'], ['mine', '내 부스트'], ['month', '모두의 부스트'], ['calc', '계산기']])]
   // 처음 보이는 탭: 사장님이 설정에서 고름 (기본 가이드). 그 역할에 없는 탭이면 가이드
   const first = tabs.some(t => t[0] === cfg.firstTab) ? cfg.firstTab : 'guide'
@@ -216,8 +218,15 @@ export default function Boost() {
                     {r.days && r.days !== 'all' && <Badge variant={r.days === 'sat' ? 'blue' : r.days === 'event' ? 'warning' : 'neutral'} label={DAY_TYPES[r.days]}/>}
                   </HStack>
                   <Text type="supporting" color="secondary">{dayTag(r)}{SLOT_LABEL[r.slot]} 매출</Text>
-                  <Text type="display-3" hasTabularNumbers>{manLabel(+r.threshold)} 넘으면</Text>
-                  <Text type="large" weight="bold" color="accent" hasTabularNumbers>시급 +{(+r.amount).toLocaleString('ko-KR')}원</Text>
+                  {isTwoStep(r) ? <>
+                    <Text type="large" weight="bold" hasTabularNumbers>1단계 {manLabel(step1Of(r))} 넘으면</Text>
+                    <Text weight="bold" color="accent">개근·근속 % 부스트</Text>
+                    <Text type="large" weight="bold" hasTabularNumbers>2단계 {manLabel(+r.threshold)} 넘으면</Text>
+                    <Text weight="bold" color="accent" hasTabularNumbers>모두 시급 +{(+r.amount).toLocaleString('ko-KR')}원 더</Text>
+                  </> : <>
+                    <Text type="display-3" hasTabularNumbers>{manLabel(+r.threshold)} 넘으면</Text>
+                    <Text type="large" weight="bold" color="accent" hasTabularNumbers>시급 +{(+r.amount).toLocaleString('ko-KR')}원</Text>
+                  </>}
                 </VStack>
               </Card>
             ))}
@@ -256,18 +265,20 @@ export default function Boost() {
             <VStack gap={3}>
               {todayEv && todayRules.some(r => r.days === 'event') && <Banner status="info" title="오늘은 할인·이벤트 기간이라 이벤트용 조건이 적용돼요." description="할인 때문에 매장 부담이 커서 평소와 조건이 달라요."/>}
               {todayRules.map(r => {
-                const sales = todaySales[r.slot] || 0, hit = sales >= +r.threshold
+                const sales = todaySales[r.slot] || 0, hit = sales >= +r.threshold, two = isTwoStep(r), s1 = step1Of(r), hit1 = sales >= s1
+                const goal = two && !hit1 ? s1 : +r.threshold
                 const mine = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people.find(p => p.uid === user.uid)
                 return (
                   <VStack key={r.id} gap={1}>
                     <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
                       <Text weight="semibold">{r.name || SLOT_LABEL[r.slot]}</Text>
-                      <Badge variant={hit ? 'success' : sales > 0 ? 'info' : 'neutral'} label={hit ? '부스트 달성' : sales > 0 ? `${Math.floor(sales / +r.threshold * 100)}%` : '아직 매출 기록 없음'}/>
+                      <Badge variant={hit ? 'success' : hit1 ? 'info' : sales > 0 ? 'neutral' : 'neutral'} label={hit ? (two ? '2단계 달성' : '부스트 달성') : hit1 ? '1단계 달성' : sales > 0 ? `${two ? '1단계 ' : ''}${Math.floor(sales / s1 * 100)}%` : '아직 매출 기록 없음'}/>
                     </HStack>
                     <ProgressBar label={`${r.name || SLOT_LABEL[r.slot]} 진행`} isLabelHidden value={Math.min(sales, +r.threshold)} max={+r.threshold} variant={hit ? 'success' : 'accent'}/>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[r.slot]} {won(sales)} / 목표 {won(r.threshold)}{!hit && sales > 0 ? ` · ${won(+r.threshold - sales)} 남음` : ''}</Text>
-                    {hit && (() => { const ps = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people || []; return ps.length ? <Text type="supporting" hasTabularNumbers>받는 사람: {ps.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : null })()}
-                    {mine && !isOwner && !isStore && <Text type="supporting" weight="semibold" color="accent">나도 받아요: {splitText(mine)} · 일한 시간 {hoursLabel(mine.mins)} × 시급 +{(+r.amount).toLocaleString('ko-KR')}원{mine.half ? ` (${mine.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%)` : ''}</Text>}
+                    <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[r.slot]} {won(sales)}{two ? ` / 1단계 ${won(s1)} · 2단계 ${won(r.threshold)}` : ` / 목표 ${won(r.threshold)}`}{!hit && sales > 0 ? ` · ${two ? (hit1 ? '2단계까지 ' : '1단계까지 ') : ''}${won(goal - sales)} 남음` : ''}</Text>
+                    {two && hit1 && !hit && <Text type="supporting" weight="semibold">1단계 달성! 개근·근속 %가 있는 사람은 부스트가 붙어요. 2단계까지 넘으면 모두 시급 +{(+r.amount).toLocaleString('ko-KR')}원도 붙어요.</Text>}
+                    {hit1 && (() => { const ps = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people || []; return ps.length ? <Text type="supporting" hasTabularNumbers>받는 사람: {ps.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : null })()}
+                    {mine && !isOwner && !isStore && <Text type="supporting" weight="semibold" color="accent">나도 받아요: {splitText(mine)} · 일한 시간 {hoursLabel(mine.mins)}{mine.step === 1 ? ' (1단계: 개근·근속 %만)' : ` × 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}{mine.half ? ` (${mine.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%)` : ''}</Text>}
                   </VStack>
                 )
               })}
@@ -354,8 +365,9 @@ export default function Boost() {
               {list.filter(x => x.hit).map(x => (
                 <VStack key={x.rule.id} gap={1}>
                   <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Badge variant="success" label={x.rule.name || SLOT_LABEL[x.rule.slot]}/>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} {won(x.sales)} (목표 {won(x.rule.threshold)})</Text>
+                    <Badge variant={x.full ? 'success' : 'info'} label={x.rule.name || SLOT_LABEL[x.rule.slot]}/>
+                    {isTwoStep(x.rule) && <Badge variant={x.full ? 'success' : 'info'} label={x.full ? '2단계' : '1단계만'}/>}
+                    <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[x.rule.slot]} {won(x.sales)} ({isTwoStep(x.rule) ? `1단계 ${won(step1Of(x.rule))} · 2단계 ${won(x.rule.threshold)}` : `목표 ${won(x.rule.threshold)}`})</Text>
                   </HStack>
                   {isOwner
                     ? (x.people.length ? <Text type="supporting" hasTabularNumbers>{x.people.map(p => `${nameOf(p.uid)} ${rewardText(p)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>)
@@ -442,7 +454,10 @@ export default function Boost() {
                       <TextInput label={`조건 ${i + 1} 이름`} isOptional placeholder="오전 대박" width={150} value={r.name || ''} onChange={v => setRule(r.id, { name: v })}/>
                       <Selector label="요일" value={r.days || 'all'} onChange={v => v && setRule(r.id, { days: v })} options={[{ value: 'all', label: '매일' }, { value: 'weekday', label: '평일 (월~금)' }, { value: 'sat', label: '토요일' }, { value: 'event', label: '할인·이벤트 기간' }]}/>
                       <Selector label="타임" value={r.slot} onChange={v => v && setRule(r.id, { slot: v })} options={[{ value: 'am', label: '오전 타임' }, { value: 'pm', label: '오후 타임' }, { value: 'day', label: '하루 전체' }]}/>
-                      <TextInput label="기준 매출 (원)" inputMode="numeric" width={150} value={moneyShow(r.threshold)} onChange={v => setRule(r.id, { threshold: moneyIn(v) })}/>
+                    </HStack>
+                    <HStack gap={2} wrap="wrap" vAlign="end">
+                      <TextInput label="1단계 기준 매출 (개근·근속 %)" isOptional placeholder="비우면 한 번에" inputMode="numeric" width={210} value={+r.step1 ? moneyShow(r.step1) : (r.step1 === 0 || r.step1 === "0" ? "" : moneyShow(r.step1))} onChange={v => setRule(r.id, { step1: moneyIn(v) })}/>
+                      <TextInput label={+r.step1 > 0 ? '2단계 기준 매출 (시급 +)' : '기준 매출 (원)'} inputMode="numeric" width={190} value={moneyShow(r.threshold)} onChange={v => setRule(r.id, { threshold: moneyIn(v) })}/>
                     </HStack>
                     <HStack gap={2} wrap="wrap" vAlign="end">
                       <TextInput label="시급에 더할 금액 (원)" inputMode="numeric" width={160} value={moneyShow(r.amount)} onChange={v => setRule(r.id, { amount: moneyIn(v) })}/>
@@ -452,9 +467,11 @@ export default function Boost() {
                       <Button size="sm" variant="ghost" label="이 조건 빼기" onClick={() => setEdit(e => ({ ...e, rules: e.rules.filter(x => x.id !== r.id) }))}/>
                     </HStack>
                     {+r.threshold > 0 && +r.amount > 0 && <Text type="supporting" color="secondary">{ruleText(r)}</Text>}
+                    {+r.step1 > 0 && +r.threshold > 0 && +r.step1 >= +r.threshold && <Text type="supporting" weight="bold" color="accent">1단계 기준은 2단계 기준보다 작아야 해요.</Text>}
                   </VStack>
                 </Card>
               ))}
+              <Text type="supporting" color="secondary">단계로 나누기: '1단계 기준 매출'을 넣으면 그 매출을 넘었을 때 개근·근속 %만 붙고, 2단계 기준까지 넘으면 모두에게 시급 +금액이 더 붙어요. 비워 두면 지금처럼 기준 하나를 넘을 때 둘 다 붙어요.</Text>
               <Text type="supporting" color="secondary">'할인·이벤트 기간' 조건은 매출분석의 할인·이벤트 일정에서 '부스트 따로 적용'을 체크한 기간에만 쓰여요. 그 기간에는 평소 조건 대신 이벤트용 조건만 적용하고, 이벤트용 조건이 없으면 평소 조건 그대로예요.</Text>
               <HStack><Button size="sm" label="+ 조건" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { id: newId(), name: '', slot: 'am', days: 'all', threshold: '', kind: 'wage', amount: '', on: true }] }))}/></HStack>
               <HStack gap={2}>
