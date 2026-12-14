@@ -264,7 +264,7 @@ export default function AttendancePanel({ curMonth, nameMap, onApplied }) {
         description={isEdit ? (
           <VStack gap={2}>
             <HStack gap={2} vAlign="center" wrap="wrap">
-              <Text type="label">출퇴근</Text>{timeIn(edit.in, v=>setEdit(e=>({...e,in:v})), '출근')}<Text>~</Text>{timeIn(edit.out, v=>setEdit(e=>({...e,out:v})), '퇴근')}
+              <Text type="label">출퇴근</Text>{timeIn(edit.in, v=>setEdit(e=>({...e,in:v})), '출근')}<Text>~</Text><TimeSelect value={edit.out||''} onChange={v=>setEdit(e=>({...e,out:v}))} label="퇴근" step={1} allHours clearable/>
             </HStack>
             <HStack gap={2} vAlign="center" wrap="wrap">
               <Text type="label">브레이크</Text>

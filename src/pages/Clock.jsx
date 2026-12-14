@@ -20,7 +20,9 @@ const DAYS_KR = ['일','월','화','수','목','금','토']
 //  - 자정 넘어 퇴근하면 어제 출근 기록에 퇴근을 붙임
 export default function Clock() {
   const { user, userData, isOwner, isStore, isInvestor } = useAuth()
-  const [phase, setPhase] = useState('working') // working | done | error
+  // 이 탭에서 이미 한 번 찍은 화면인지 (?t= 가 붙어 있으면 브라우저가 예전 탭을 다시 연 것 → 자동으로 찍지 않음)
+  const [stale] = useState(() => new URLSearchParams(window.location.search).has('t'))
+  const [phase, setPhase] = useState(stale ? 'stale' : 'working') // stale | working | done | error
   const [msg, setMsg] = useState('위치를 확인하고 있어요...')
   const [result, setResult] = useState(null)   // { kind:'in'|'out'|'already'|'soon'|'back', rec, ym, dd }
   const [busy, setBusy] = useState(false)
@@ -37,6 +39,9 @@ export default function Clock() {
   const write = (ym, dd, fields) => setDoc(doc(db,'attendance',ym), { [user.uid]: { [dd]: fields } }, { merge:true })
 
   async function run(force) {
+    // 찍은 뒤 이 탭이 다시 열려도(브라우저 다시 켬·새로고침·탭 복원) 저절로 또 찍히지 않게 주소에 표시를 남김.
+    // 매장 태그는 항상 표시 없는 /clock 을 새로 열어서 태그로 찍을 때는 그대로 동작함
+    try { window.history.replaceState(window.history.state, '', `${window.location.pathname}?t=${Date.now()}`) } catch { /* 주소를 못 바꿔도 찍기는 계속 */ }
     setPhase('working'); setMsg('위치를 확인하고 있어요...')
     try {
       // 1. 매장 근처인지
@@ -164,6 +169,12 @@ export default function Clock() {
   if (!userData) return wrap(<Text color="secondary">불러오는 중...</Text>)
   if (!staffOk) return wrap(
     <Text type="large">{isOwner ? '사장님은 출퇴근을 찍지 않아도 돼요. 기록은 남기지 않았어요.' : userData.noWork ? '출퇴근을 찍지 않아도 되는 계정이에요. 기록은 남기지 않았어요.' : isStore || isInvestor ? '직원 본인 계정으로 로그인해야 출퇴근을 찍을 수 있어요.' : '아직 가입 승인이 안 됐어요. 사장님께 승인을 요청해 주세요.'}</Text>
+  )
+  if (phase === 'stale') return wrap(
+    <>
+      <Banner status="info" title="전에 열어 둔 출퇴근 화면이에요." description="이 화면이 다시 열려서 아무것도 찍지 않았어요. 출근이나 퇴근은 매장 입구 태그에 폰을 대 주세요."/>
+      <Button size="lg" width="100%" label="그래도 지금 여기서 찍기" onClick={()=>run(false)}/>
+    </>
   )
   if (phase === 'working') return wrap(<Text type="large" color="secondary">{msg}</Text>)
   if (phase === 'error') return wrap(
