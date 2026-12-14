@@ -40,15 +40,24 @@ export function tenureAt(joinDate, date) {
 export const boostStart = cfg => cfg?.startDate || DEFAULT_BOOST.startDate
 export const SLOT_LABEL = { am: '오전 타임', pm: '오후 타임', day: '하루 전체' }
 // 조건마다 요일: 매일 / 평일(월~금) / 토요일 (일요일은 쉬는 날)
-export const DAY_TYPES = { all: '매일', weekday: '평일', sat: '토요일' }
+//  + 이벤트 기간: 매출분석의 할인·이벤트 중 '부스트 따로'를 체크한 기간 (boost/{ym}.days[dd].ev). 그날은 이벤트용 조건만
+export const DAY_TYPES = { all: '매일', weekday: '평일', sat: '토요일', event: '이벤트 기간' }
 export function ruleOnDate(rule, date) {
   const t = rule?.days || 'all'
+  if (t === 'event') return false   // 이벤트용 조건은 rulesOn 으로만
   if (t === 'all') return true
   const w = new Date(`${date}T00:00:00`).getDay()
   return t === 'sat' ? w === 6 : w >= 1 && w <= 5
 }
+// 그날 적용할 조건: 이벤트 기간(ev)이고 이벤트용 조건이 있으면 그것만, 아니면 평소 조건 중 그 요일 것
+export function rulesOn(rules, date, ev) {
+  const evRules = (rules || []).filter(r => r.days === 'event')
+  if (ev && evRules.length) return evRules
+  return (rules || []).filter(r => ruleOnDate(r, date))
+}
+export const hasEventRules = rules => (rules || []).some(r => r.days === 'event')
 export const dayTag = r => (r?.days && r.days !== 'all' ? `${DAY_TYPES[r.days]} ` : '')
-export const hasDayRules = rules => (rules || []).some(r => r.days && r.days !== 'all')
+export const hasDayRules = rules => (rules || []).some(r => r.days === 'weekday' || r.days === 'sat')
 const toMin = s => { if (!s) return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0) }
 // 그 달 기본 시급 (wageHistory 에서 그 달 이전 가장 최근 것). 개인 정보라 사장님·본인만 알 수 있음
 export function wageForMonth(u, ym) {
@@ -70,9 +79,21 @@ export function salesSplit(r) {
 
 // 매출 문서 한 달치 → boost/{ym}.days 다시 쓰기 (사장님·매장계정). 바뀐 게 없으면 안 씀
 export async function syncBoostMonth(ym, revenueDoc) {
-  const rev = revenueDoc || ((await getDoc(doc(db, 'revenue', ym))).data() || {})
+  const [rev, evDoc] = await Promise.all([
+    revenueDoc || getDoc(doc(db, 'revenue', ym)).then(x => x.data() || {}),
+    getDoc(doc(db, 'revenue', '_salesEvents')).then(x => x.data() || {}).catch(() => ({})),
+  ])
   const days = {}
   for (const [dd, r] of Object.entries(rev)) if (/^\d{2}$/.test(dd)) { const s = salesSplit(r); if (s.am || s.day) days[dd] = s }
+  // 부스트를 따로 적용할 할인·이벤트 기간 표시 (직원은 매출 문서를 못 읽어서 여기에 같이 남김)
+  const last = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate()
+  for (const ev of evDoc.list || []) {
+    if (!ev?.boostSep || !ev.from) continue
+    for (let d = 1; d <= last; d++) {
+      const dd = String(d).padStart(2, '0'), date = `${ym}-${dd}`
+      if (date >= ev.from && date <= (ev.to || ev.from)) days[dd] = { ...(days[dd] || { am: 0, pm: 0, day: 0 }), ev: true }
+    }
+  }
   const cur = (await getDoc(doc(db, 'boost', ym))).data()?.days || {}
   if (JSON.stringify(sortKeys(cur)) === JSON.stringify(sortKeys(days))) return days
   await setDoc(doc(db, 'boost', ym), { days }, { merge: true })
@@ -160,7 +181,7 @@ export function computeBoost({ ym, cfg, days, att, staff, streaks = {}, now = ne
   for (const dd of Object.keys(days || {}).sort()) {
     if (`${ym}-${dd}` < start) continue
     const dc = cfgOnDate(cfg, `${ym}-${dd}`)   // 그날 설정
-    const rules = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && ruleOnDate(r, `${ym}-${dd}`))
+    const rules = rulesOn((dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0), `${ym}-${dd}`, days[dd]?.ev)
     const split = dc?.split || DEFAULT_BOOST.split
     const pct = dc?.penaltyPct ?? DEFAULT_BOOST.penaltyPct
     const s = days[dd]

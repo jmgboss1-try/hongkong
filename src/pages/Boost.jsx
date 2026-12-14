@@ -21,7 +21,7 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, ruleOnDate, dayTag, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, rulesOn, dayTag, computeBoost, ruleText, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
@@ -131,10 +131,11 @@ export default function Boost() {
   const nameOf = uid => staff.find(s => s.uid === uid)?.name || '—'
   const isCur = month === thisMonth()
   const today = isCur ? todayDD() : null
-  const todayRules = today ? rules.filter(r => ruleOnDate(r, `${month}-${today}`)) : []
+  const todayEv = !!(today && days[today]?.ev)   // 오늘이 부스트를 따로 적용하는 할인·이벤트 기간인지
+  const todayRules = today ? rulesOn(rules, `${month}-${today}`, todayEv) : []
   // 위 '지금 부스트 조건' 카드: 실제 오늘 요일에 맞는 조건만 (평일/토요일 조건이 있을 때만 나눔)
   const WD = ['일', '월', '화', '수', '목', '금', '토']
-  const nowRules = rules.filter(r => ruleOnDate(r, todayStr))
+  const nowRules = rulesOn(rules, todayStr, isCur && todayEv)
   const splitDays = rules.some(r => r.days && r.days !== 'all')
   const shownRules = splitDays && !allRules ? nowRules : rules
   const todaySales = today ? (days[today] || { am: 0, pm: 0, day: 0 }) : null
@@ -198,7 +199,7 @@ export default function Boost() {
 
       <Banner status="info" title="부스트 조건은 바뀔 수 있어요" description={cfg.notice || DEFAULT_NOTICE}/>
 
-      <LedgerCard title={splitDays && !allRules ? `오늘 (${WD[new Date(`${todayStr}T00:00:00`).getDay()]}요일) 부스트 조건` : '지금 부스트 조건'}>
+      <LedgerCard title={splitDays && !allRules ? (isCur && todayEv && rules.some(r => r.days === 'event') ? '오늘은 할인·이벤트 기간 부스트 조건' : `오늘 (${WD[new Date(`${todayStr}T00:00:00`).getDay()]}요일) 부스트 조건`) : '지금 부스트 조건'}>
         {splitDays && (
           <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
             <Text type="supporting" color="secondary">{allRules ? '평일·토요일 조건을 모두 보고 있어요.' : nowRules.length ? '오늘 요일에 맞는 조건만 보여요.' : '오늘은 부스트 조건이 없는 날이에요.'}</Text>
@@ -212,7 +213,7 @@ export default function Boost() {
                 <VStack gap={1}>
                   <HStack gap={2} vAlign="center" wrap="wrap">
                     <Text type="supporting" weight="bold" color="secondary">{r.name || SLOT_LABEL[r.slot]}</Text>
-                    {r.days && r.days !== 'all' && <Badge variant={r.days === 'sat' ? 'blue' : 'neutral'} label={DAY_TYPES[r.days]}/>}
+                    {r.days && r.days !== 'all' && <Badge variant={r.days === 'sat' ? 'blue' : r.days === 'event' ? 'warning' : 'neutral'} label={DAY_TYPES[r.days]}/>}
                   </HStack>
                   <Text type="supporting" color="secondary">{dayTag(r)}{SLOT_LABEL[r.slot]} 매출</Text>
                   <Text type="display-3" hasTabularNumbers>{manLabel(+r.threshold)} 넘으면</Text>
@@ -253,6 +254,7 @@ export default function Boost() {
         <LedgerCard title={isCur ? `오늘 (${dayLabel(month, today)})` : '지난 달이에요'}>
           {!isCur ? <Text color="secondary">'이번 달' 또는 '달성한 날' 탭에서 그 달 기록을 볼 수 있어요.</Text> : todayRules.length === 0 ? <Text color="secondary">{rules.length ? '오늘은 해당하는 조건이 없어요.' : '조건이 없어요.'}</Text> : (
             <VStack gap={3}>
+              {todayEv && todayRules.some(r => r.days === 'event') && <Banner status="info" title="오늘은 할인·이벤트 기간이라 이벤트용 조건이 적용돼요." description="할인 때문에 매장 부담이 커서 평소와 조건이 달라요."/>}
               {todayRules.map(r => {
                 const sales = todaySales[r.slot] || 0, hit = sales >= +r.threshold
                 const mine = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people.find(p => p.uid === user.uid)
@@ -438,20 +440,22 @@ export default function Boost() {
                   <VStack gap={2}>
                     <HStack gap={2} wrap="wrap" vAlign="end">
                       <TextInput label={`조건 ${i + 1} 이름`} isOptional placeholder="오전 대박" width={150} value={r.name || ''} onChange={v => setRule(r.id, { name: v })}/>
-                      <Selector label="요일" value={r.days || 'all'} onChange={v => v && setRule(r.id, { days: v })} options={[{ value: 'all', label: '매일' }, { value: 'weekday', label: '평일 (월~금)' }, { value: 'sat', label: '토요일' }]}/>
+                      <Selector label="요일" value={r.days || 'all'} onChange={v => v && setRule(r.id, { days: v })} options={[{ value: 'all', label: '매일' }, { value: 'weekday', label: '평일 (월~금)' }, { value: 'sat', label: '토요일' }, { value: 'event', label: '할인·이벤트 기간' }]}/>
                       <Selector label="타임" value={r.slot} onChange={v => v && setRule(r.id, { slot: v })} options={[{ value: 'am', label: '오전 타임' }, { value: 'pm', label: '오후 타임' }, { value: 'day', label: '하루 전체' }]}/>
                       <TextInput label="기준 매출 (원)" inputMode="numeric" width={150} value={moneyShow(r.threshold)} onChange={v => setRule(r.id, { threshold: moneyIn(v) })}/>
                     </HStack>
                     <HStack gap={2} wrap="wrap" vAlign="end">
                       <TextInput label="시급에 더할 금액 (원)" inputMode="numeric" width={160} value={moneyShow(r.amount)} onChange={v => setRule(r.id, { amount: moneyIn(v) })}/>
                       <CheckboxInput label="켜기" value={r.on !== false} onChange={v => setRule(r.id, { on: v })}/>
-                      {(r.days || 'all') !== 'sat' && <Button size="sm" label="토요일용으로 복사" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules.map(x => x.id === r.id && (x.days || 'all') === 'all' ? { ...x, days: 'weekday' } : x), { ...r, id: newId(), name: r.name ? `${r.name} (토)` : '', days: 'sat' }] }))}/>}
+                      {(r.days || 'all') !== 'sat' && r.days !== 'event' && <Button size="sm" label="토요일용으로 복사" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules.map(x => x.id === r.id && (x.days || 'all') === 'all' ? { ...x, days: 'weekday' } : x), { ...r, id: newId(), name: r.name ? `${r.name} (토)` : '', days: 'sat' }] }))}/>}
+                      {r.days !== 'event' && <Button size="sm" label="이벤트용으로 복사" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { ...r, id: newId(), name: r.name ? `${r.name} (이벤트)` : '', days: 'event' }] }))}/>}
                       <Button size="sm" variant="ghost" label="이 조건 빼기" onClick={() => setEdit(e => ({ ...e, rules: e.rules.filter(x => x.id !== r.id) }))}/>
                     </HStack>
                     {+r.threshold > 0 && +r.amount > 0 && <Text type="supporting" color="secondary">{ruleText(r)}</Text>}
                   </VStack>
                 </Card>
               ))}
+              <Text type="supporting" color="secondary">'할인·이벤트 기간' 조건은 매출분석의 할인·이벤트 일정에서 '부스트 따로 적용'을 체크한 기간에만 쓰여요. 그 기간에는 평소 조건 대신 이벤트용 조건만 적용하고, 이벤트용 조건이 없으면 평소 조건 그대로예요.</Text>
               <HStack><Button size="sm" label="+ 조건" onClick={() => setEdit(e => ({ ...e, rules: [...e.rules, { id: newId(), name: '', slot: 'am', days: 'all', threshold: '', kind: 'wage', amount: '', on: true }] }))}/></HStack>
               <HStack gap={2}>
                 <Button variant="primary" label="저장" isDisabled={busy} onClick={saveSettings}/>

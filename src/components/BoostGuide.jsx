@@ -86,6 +86,7 @@ export default function BoostGuide({ cfg, rules }) {
             {rules.length === 0 ? <P>아직 조건이 없어요. 사장님이 정하면 여기에 나와요.</P> : rules.map(r => (
               <P key={r.id}>{`${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
             ))}
+            {rules.some(r => r.days === 'event') && <P>할인·이벤트 기간에는 매장이 할인을 부담해서 매출이 같아도 남는 돈이 적어요. 그래서 그 기간엔 '이벤트 기간' 조건만 적용돼요. 오늘이 이벤트 기간이면 '오늘' 탭에 따로 알려 줘요.</P>}
           </Rule>
         </VStack>
       </LedgerCard>

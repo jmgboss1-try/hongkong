@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { db } from '../firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine, CartesianGrid, Cell } from 'recharts'
+import { syncBoostQuiet } from '../lib/boost'
 import { readDeliveryExcel, pickSalesField, SALES_FIELDS } from '../lib/deliveryImport'
 import DiscountCalc from '../components/DiscountCalc'
 import { GoalCard } from '../components/DiscountGoal'
@@ -196,7 +197,7 @@ function EventEffect({ months, periods, ev, events }) {
 
 function emptyForm() {
   const t = todayStr()
-  return { id:null, title:'', kind:'discount', platforms:[], from:t, to:t, memo:'', perOrder:'', margin:'', funding:'store', appShare:'', hqShare:'', feeOn:false, feeRate:'' }
+  return { id:null, title:'', kind:'discount', platforms:[], from:t, to:t, memo:'', perOrder:'', margin:'', funding:'store', appShare:'', hqShare:'', feeOn:false, feeRate:'', boostSep:false }
 }
 
 export default function SalesAnalysis() {
@@ -276,13 +277,23 @@ export default function SalesAnalysis() {
     const collab = isDisc && form.funding === 'collab'
     Object.assign(ev, { funding: collab ? 'collab' : 'store', appShare: collab ? (+form.appShare || 0) : null, hqShare: collab ? (+form.hqShare || 0) : null,
       feeOn: !!(isDisc && form.feeOn), feeRate: isDisc && form.feeOn ? (+form.feeRate || DEFAULT_FEE_RATE) : null })
+    ev.boostSep = !!form.boostSep
+    const old = events.find(e => e.id === ev.id)
     const ok = await writeEvents(list => [...list.filter(e => e.id !== ev.id), ev])
-    if (ok) { setForm(null); setSelId(ev.id) }
+    if (ok) { setForm(null); setSelId(ev.id); resyncBoost([old, ev]) }
+  }
+  // 부스트를 따로 적용하는 기간이 바뀌면 그 달들 부스트 요약(이벤트 표시)을 다시 씀. 앞으로는 다음 달까지만
+  function resyncBoost(evs) {
+    const xs = evs.filter(e => e?.boostSep && e.from)
+    if (!xs.length) return
+    const n = new Date(), cap = `${n.getFullYear() + (n.getMonth() === 11 ? 1 : 0)}-${String((n.getMonth() + 1) % 12 + 1).padStart(2, '0')}-31`
+    const months = new Set(xs.flatMap(e => { const to = (e.to || e.from) < cap ? (e.to || e.from) : cap; return to < e.from ? [] : monthsOf(e.from, to) }))
+    for (const ym of months) syncBoostQuiet(ym)
   }
 
   async function removeEvent(ev) {
     if (!window.confirm(`'${ev.title}' 일정을 삭제할까요?`)) return
-    if (await writeEvents(list => list.filter(e => e.id !== ev.id)) && selId === ev.id) setSelId(null)
+    if (await writeEvents(list => list.filter(e => e.id !== ev.id))) { if (selId === ev.id) setSelId(null); resyncBoost([ev]) }
   }
 
   async function onExcel(file, password) {
@@ -584,6 +595,8 @@ export default function SalesAnalysis() {
                   </Card>
                 )
               })()}
+              <CheckboxInput label="이 기간엔 부스트를 이벤트용 조건으로 따로 적용" value={!!form.boostSep} onChange={v=>setForm(f=>({ ...f, boostSep:v }))}/>
+              {form.boostSep && <Text type="supporting" color="secondary">부스트 설정에서 요일을 '할인·이벤트 기간'으로 고른 조건이 이 기간에 평소 조건 대신 쓰여요.</Text>}
               <TextArea label="메모" isOptional rows={2} placeholder="예: 최소주문 20,000원, 첫 주문 고객만" value={form.memo} onChange={v=>setForm(f=>({ ...f, memo:v }))}/>
               <HStack gap={2}>
                 <Button variant="primary" label={saving ? '저장 중...' : '저장'} isDisabled={saving} onClick={saveForm}/>
@@ -603,12 +616,13 @@ export default function SalesAnalysis() {
                 description={<Text type="supporting" color="secondary" hasTabularNumbers>
                   {ev.to === OPEN_END ? `${ev.from} ~ 계속` : ev.from === ev.to ? ev.from : `${ev.from} ~ ${ev.to} (${daysBetween(ev.from, ev.to)+1}일)`}
                   {+ev.perOrder > 0 && ` · ${discountLabel(ev)}`}
+                  {ev.boostSep && ' · 부스트 따로'}
                   {' · '}{ev.platforms?.length ? ev.platforms.map(k=>PLATFORMS.find(p=>p.key===k)?.short).join(', ') : '전체 앱'}
                   {ev.memo && ` · ${ev.memo}`}
                 </Text>}
                 endContent={<HStack gap={1}>
                   <Button size="sm" variant={on ? 'primary' : 'secondary'} label={on ? '효과 닫기' : '효과 보기'} onClick={()=>setSelId(on ? null : ev.id)}/>
-                  <Button size="sm" variant="ghost" label="수정" onClick={()=>setForm({ ...emptyForm(), ...ev, platforms: ev.platforms || [], memo: ev.memo || '', perOrder: ev.perOrder ?? '', margin: ev.margin ?? '', funding: ev.funding || 'store', appShare: ev.appShare ?? '', hqShare: ev.hqShare ?? '', feeOn: !!ev.feeOn, feeRate: ev.feeRate ?? '' })}/>
+                  <Button size="sm" variant="ghost" label="수정" onClick={()=>setForm({ ...emptyForm(), ...ev, platforms: ev.platforms || [], memo: ev.memo || '', perOrder: ev.perOrder ?? '', margin: ev.margin ?? '', funding: ev.funding || 'store', appShare: ev.appShare ?? '', hqShare: ev.hqShare ?? '', feeOn: !!ev.feeOn, feeRate: ev.feeRate ?? '', boostSep: !!ev.boostSep })}/>
                   <Button size="sm" variant="ghost" label="삭제" onClick={()=>removeEvent(ev)}/>
                 </HStack>}/>
             )

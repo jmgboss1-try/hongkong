@@ -14,7 +14,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
-import { computeBoost, bonusParts, SLOT_LABEL, ruleOnDate, hasDayRules, dayTag } from '../lib/boost'
+import { computeBoost, bonusParts, SLOT_LABEL, rulesOn, hasDayRules, hasEventRules, dayTag } from '../lib/boost'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
 const num = v => String(v).replace(/[^0-9]/g, '')
@@ -34,9 +34,10 @@ export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
     hit: Object.fromEntries((allRules || []).map(r => [r.id, r.slot !== 'day'])),
   }))
   // 평일·토요일 조건이 따로 있으면 어느 날로 계산할지 고름 (가짜 날: 2099-01-05 월 / 01-03 토)
-  const split = hasDayRules(allRules)
+  const split = hasDayRules(allRules), evOn = hasEventRules(allRules)
   const fakeDD = split && f.dayType === 'sat' ? '03' : '05'
-  const rules = (allRules || []).filter(r => ruleOnDate(r, `2099-01-${fakeDD}`))
+  const fakeEv = evOn && f.dayType === 'event'
+  const rules = rulesOn(allRules, `2099-01-${fakeDD}`, fakeEv)
   const set = p => setF(x => ({ ...x, ...p }))
   const pickWho = uid => {
     const p = (people || []).find(x => x.uid === uid)
@@ -52,7 +53,7 @@ export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
   const join = new Date(D.y, D.m - (+f.tenure || 0), D.d)
   const joinDate = `${join.getFullYear()}-${String(join.getMonth() + 1).padStart(2, '0')}-${String(join.getDate()).padStart(2, '0')}`
   const rec = { in: inD, out: outD, schedStart: f.late ? (() => { const t = new Date(inD.getTime() - 10 * 60000); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` })() : f.start }
-  const res = computeBoost({ ym: '2099-01', cfg: { ...cfg, startDate: '2000-01-01', history: null }, days: { [fakeDD]: sales }, att: { me: { [fakeDD]: rec } },
+  const res = computeBoost({ ym: '2099-01', cfg: { ...cfg, startDate: '2000-01-01', history: null }, days: { [fakeDD]: fakeEv ? { ...sales, ev: true } : sales }, att: { me: { [fakeDD]: rec } },
     staff: [{ uid: 'me', joinDate, baseWage: +f.wage || 0 }], streaks: { me: +f.streak || 0 }, now: outD })
   const r = res.byUid.me || { wage: 0, base: 0, extra: 0, items: [] }
   const pct = bonusParts(cfg, +f.streak || 0, +f.tenure || 0)
@@ -81,10 +82,11 @@ export default function BoostCalc({ cfg, rules: allRules, me, people, myUid }) {
             <VStack gap={1}><Text type="label">퇴근</Text><TimeSelect value={f.end} onChange={v => set({ end: v })} label="퇴근"/></VStack>
             <CheckboxInput label="그날 지각·조퇴" value={f.late} onChange={v => set({ late: v })}/>
           </HStack>
-          {split && (
+          {(split || evOn) && (
             <SegmentedControl label="어느 날로 계산할까요" value={f.dayType} onChange={v => v && set({ dayType: v })}>
-              <SegmentedControlItem value="weekday" label="평일"/>
-              <SegmentedControlItem value="sat" label="토요일"/>
+              <SegmentedControlItem value="weekday" label={split ? '평일' : '평소'}/>
+              {split && <SegmentedControlItem value="sat" label="토요일"/>}
+              {evOn && <SegmentedControlItem value="event" label="할인·이벤트 기간"/>}
             </SegmentedControl>
           )}
           <VStack gap={1}>
@@ -137,8 +139,8 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
     if (!uid) return
     let off = false
     const safe = p => p.then(s => s.exists() ? s.data() : {}).catch(() => ({}))
-    Promise.all([safe(getDoc(doc(db, 'attendance', f.ym))), safe(getDoc(doc(db, 'workhours', f.ym))), safe(getDoc(doc(db, 'workextra', f.ym)))])
-      .then(([a, h, e]) => { if (!off) setData({ key: `${uid}|${f.ym}`, att: a[uid] || {}, wh: h[uid] || {}, we: e[uid] || {} }) })
+    Promise.all([safe(getDoc(doc(db, 'attendance', f.ym))), safe(getDoc(doc(db, 'workhours', f.ym))), safe(getDoc(doc(db, 'workextra', f.ym))), safe(getDoc(doc(db, 'boost', f.ym)))])
+      .then(([a, h, e, b]) => { if (!off) setData({ key: `${uid}|${f.ym}`, att: a[uid] || {}, wh: h[uid] || {}, we: e[uid] || {}, ev: Object.fromEntries(Object.entries(b.days || {}).filter(([, x]) => x?.ev).map(([dd]) => [dd, true])) }) })
     return () => { off = true }
   }, [uid, f.ym])
 
@@ -147,8 +149,9 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
   // 그날 요일에 맞는 조건만 '달성'으로 (평일·토요일 기준이 다를 수 있음)
   const salesOn = dd => {
     const x = { am: 0, pm: 0, day: 0 }
-    for (const r of rules || []) if (f.hit[r.id] && ruleOnDate(r, `${f.ym}-${dd}`)) x[r.slot] = Math.max(x[r.slot], +r.threshold)
-    return x
+    const ev = !!data?.ev?.[dd]
+    for (const r of rulesOn(rules, `${f.ym}-${dd}`, ev)) if (f.hit[r.id]) x[r.slot] = Math.max(x[r.slot], +r.threshold)
+    return ev ? { ...x, ev: true } : x
   }
   const recs = Object.entries(data?.att || {}).filter(([dd, r]) => /^\d{2}$/.test(dd) && r?.in && r?.out).sort((a, b) => a[0] < b[0] ? -1 : 1)
   const join = (() => { const t = +f.tenure || 0, d = new Date(+f.ym.slice(0, 4), +f.ym.slice(5, 7) - 1 - t, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` })()

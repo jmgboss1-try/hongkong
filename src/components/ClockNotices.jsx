@@ -12,7 +12,7 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { db } from '../firebase'
 import { doc, getDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore'
 import { loadMyPayslip, loadMyPrivate } from '../lib/privateInfo'
-import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, ruleOnDate, nearMissNotices } from '../lib/boost'
+import { boostStart, cfgOnDate, minutesInSlot, SLOT_LABEL, DEFAULT_BOOST, rulesOn, nearMissNotices } from '../lib/boost'
 import { certStatus } from '../lib/healthCert'
 import { PhotoThumbs } from '../astryx/PhotoField'
 import { uniformLabel } from '../lib/uniform'
@@ -31,7 +31,7 @@ async function boostYesterday(uid, now) {
   if (date < boostStart(cfg)) return null
   const dc = cfgOnDate(cfg, date)
   const s = month?.days?.[dd]
-  const active = (dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0 && ruleOnDate(r, date))
+  const active = rulesOn((dc?.rules || []).filter(r => r.on !== false && +r.threshold > 0 && +r.amount > 0), date, s?.ev)
   const hits = active.filter(r => (s?.[r.slot] || 0) >= +r.threshold)
   const near = nearMissNotices(active, s, new Set(hits.map(r => r.slot)))
   if (!hits.length) return near
