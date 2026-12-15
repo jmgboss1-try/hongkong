@@ -7,10 +7,9 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { useState } from 'react'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { SLOT_LABEL, extraOf, bonusParts, boostStart, dayTag, isTwoStep, step1Of } from '../lib/boost'
+import { SLOT_LABEL, extraOf, bonusParts, boostStart, isTwoStep } from '../lib/boost'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
-const man = n => n >= 10000 && n % 10000 === 0 ? `${(n / 10000).toLocaleString('ko-KR')}만 원` : won(n)
 const yrs = m => +m % 12 === 0 ? `${+m / 12}년` : `${m}개월`
 
 function Rule({ n, title, children }) {
@@ -83,11 +82,8 @@ export default function BoostGuide({ cfg, rules }) {
       <LedgerCard title="조건">
         <VStack gap={4}>
           <Rule n={1} title="조건: 이 매출을 넘으면">
-            {rules.length === 0 ? <P>아직 조건이 없어요. 사장님이 정하면 여기에 나와요.</P> : rules.map(r => (
-              <P key={r.id}>{isTwoStep(r)
-                ? `${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(step1Of(r))} 넘으면 → 1단계: 개근·근속 % 부스트 / ${man(+r.threshold)}까지 넘으면 → 2단계: 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원 더`
-                : `${r.name ? `${r.name}: ` : ''}${dayTag(r)}${SLOT_LABEL[r.slot]} 매출 ${man(+r.threshold)} 넘으면 → 그 타임 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}</P>
-            ))}
+            {rules.length === 0 ? <P>아직 조건이 없어요. 사장님이 정하면 여기에 나와요.</P> : <P>정해진 타임(오전·오후, 또는 하루 전체)의 매장 매출이 목표를 넘으면 그 타임에 일한 사람이 부스트를 받아요. 지금 목표 매출은 이 화면 맨 위 '부스트 조건' 카드에 있어요.</P>}
+            {rules.some(r => r.days && r.days !== 'all') && <P>평일과 토요일은 목표가 다를 수 있어요. 위 카드는 오늘 요일 조건만 보여 주고, '다른 요일 조건도 보기'를 누르면 전부 보여요.</P>}
             {rules.some(isTwoStep) && <P>두 단계로 나뉜 조건은 1단계를 넘으면 개근·근속 %가 있는 사람(지난달 개근했거나 오래 일한 사람)이 먼저 받아요. 2단계까지 넘으면 그 타임에 일한 모두에게 조건 시급이 더 붙어요. 개근·근속이 쌓일수록 1단계부터 받을 수 있어요.</P>}
             {rules.some(r => r.days === 'event') && <P>할인·이벤트 기간에는 매장이 할인을 부담해서 매출이 같아도 남는 돈이 적어요. 그래서 그 기간엔 '이벤트 기간' 조건만 적용돼요. 오늘이 이벤트 기간이면 '오늘' 탭에 따로 알려 줘요.</P>}
           </Rule>
@@ -117,7 +113,11 @@ export default function BoostGuide({ cfg, rules }) {
         <VStack gap={4}>
           <Rule n={4} title="조건 시급: 누구나 똑같이">
             <P>조건을 넘은 타임에 일했다면 신입이든 오래 일한 사람이든 똑같이, 그 타임에 일한 시간마다 조건에 적힌 금액이 원래 시급에 더해져요.</P>
-            {rules.length > 0 && <P>{`지금 조건: ${[...new Map(rules.map(r => [`${dayTag(r)}${SLOT_LABEL[r.slot]}`, `${dayTag(r)}${SLOT_LABEL[r.slot]} 시간당 +${(+r.amount).toLocaleString('ko-KR')}원`])).values()].join(' · ')}`}</P>}
+            {rules.length > 0 && (() => {
+              const amt = list => [...new Set(list.map(r => +r.amount))].map(n => `+${n.toLocaleString('ko-KR')}원`).join(' 또는 ')
+              const slot = rules.filter(r => r.slot !== 'day'), day = rules.filter(r => r.slot === 'day')
+              return <P>{[slot.length && `오전·오후 타임 시간당 ${amt(slot)}`, day.length && `하루 전체 목표까지 넘으면 시간당 ${amt(day)} 더`].filter(Boolean).join(', ') + '.'}</P>
+            })()}
             {r0 && <P>{`예: ${SLOT_LABEL[r0.slot]}에 4시간 일했으면 4 × ${(+r0.amount).toLocaleString('ko-KR')}원 = ${won(+r0.amount * 4)}이 조건 시급이에요.`}</P>}
             <P>{"화면에는 '조건 시급'으로 따로 나와요. 이 금액은 내 시급과 상관없어서 '모두의 부스트'에서 다른 사람 것도 보여요."}</P>
           </Rule>
