@@ -39,14 +39,13 @@ function Row({ g, set, row }) {
 function Preview({ g }) {
   const rules = rulesFromGrid(g)
   if (!rules.length) return <Text type="supporting" color="secondary">아직 적은 목표가 없어요. 비워 두면 그 타임엔 부스트가 없어요.</Text>
-  const amt = (+rules[0].amount).toLocaleString('ko-KR')
   const when = r => r.days === 'all' ? '' : r.days === 'weekday' ? '평일 ' : r.days === 'sat' ? '토요일 ' : '할인·이벤트 기간 '
   return (
     <VStack gap={2}>
       {rules.map(r => (
         <VStack key={r.id} gap={0}>
           <Text type="supporting" weight="bold">{`${when(r)}${SLOTS.find(s => s[0] === r.slot)[1]}`}</Text>
-          <Text type="supporting">{r.step1 ? `${manText(r.step1)} 넘으면 개근·근속 % → ${manText(r.threshold)} 넘으면 모두 시급 +${amt}원 더` : `${manText(r.threshold)} 넘으면 모두 시급 +${amt}원 (개근·근속 %도 같이)`}</Text>
+          <Text type="supporting">{r.step1 ? `${manText(r.step1)} 넘으면 개근·근속 % → ${manText(r.threshold)} 넘으면 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원 더` : `${manText(r.threshold)} 넘으면 모두 시급 +${(+r.amount).toLocaleString('ko-KR')}원 (개근·근속 %도 같이)`}</Text>
         </VStack>
       ))}
     </VStack>
@@ -60,8 +59,8 @@ export function RulesGrid({ g, set }) {
         <VStack gap={2}>
           <Text weight="bold">1. 목표를 넘으면 시급을 얼마나 올려 줄까요?</Text>
           <HStack gap={2} vAlign="end" wrap="wrap">
-            <TextInput label="시급에 더할 금액 (원)" inputMode="numeric" width={170} value={g.amount ? (+String(g.amount).replace(/[^0-9]/g, '')).toLocaleString('ko-KR') : ''} onChange={v => set({ amount: v.replace(/[^0-9]/g, '') })}/>
-            <Text type="supporting" color="secondary">모든 조건에 같은 금액이에요.</Text>
+            <TextInput label={g.useDay ? '오전·오후 타임 목표를 넘으면 (원)' : '시급에 더할 금액 (원)'} inputMode="numeric" width={170} value={g.amount ? (+String(g.amount).replace(/[^0-9]/g, '')).toLocaleString('ko-KR') : ''} onChange={v => set({ amount: v.replace(/[^0-9]/g, '') })}/>
+            <Text type="supporting" color="secondary">{g.useDay ? '오전·오후 조건에 모두 같은 금액이에요.' : '모든 조건에 같은 금액이에요.'}</Text>
           </HStack>
           {g.mixedAmount && <Text type="supporting" color="secondary">예전에는 조건마다 금액이 달랐는데, 저장하면 이 금액 하나로 맞춰요.</Text>}
         </VStack>
@@ -115,6 +114,12 @@ export function RulesGrid({ g, set }) {
           </VStack>
 
           <CheckboxInput label="하루 전체 매출로도 목표 정하기 (오전·오후와 따로 더 받음)" value={g.useDay} onChange={v => set({ useDay: v })}/>
+          {g.useDay && (
+            <VStack gap={1}>
+              <TextInput label="하루 전체 목표를 넘으면 시급에 더할 금액 (원)" inputMode="numeric" width={280} value={g.dayAmount ? (+String(g.dayAmount).replace(/[^0-9]/g, '')).toLocaleString('ko-KR') : ''} onChange={v => set({ dayAmount: v.replace(/[^0-9]/g, '') })}/>
+              <Text type="supporting" color="secondary">{`오전·오후 목표와 하루 전체 목표를 둘 다 넘은 날은 시간당 ${((+String(g.amount).replace(/[^0-9]/g, '') || 0) + (+String(g.dayAmount).replace(/[^0-9]/g, '') || 0)).toLocaleString('ko-KR')}원이 더해져요 (오전·오후 ${(+String(g.amount).replace(/[^0-9]/g, '') || 0).toLocaleString('ko-KR')}원 + 하루 전체 ${(+String(g.dayAmount).replace(/[^0-9]/g, '') || 0).toLocaleString('ko-KR')}원).`}</Text>
+            </VStack>
+          )}
         </VStack>
       </Card>
 
