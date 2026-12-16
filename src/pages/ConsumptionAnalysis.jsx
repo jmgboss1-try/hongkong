@@ -27,6 +27,7 @@ import { Divider } from '@astryxdesign/core/Divider'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
+import { pageScrollTo } from '../lib/pageScroll'
 
 const pad = n => String(n).padStart(2, '0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -722,7 +723,7 @@ export default function ConsumptionAnalysis() {
                     <Button size="sm" label="수정" onClick={() => openEdit(it)}/>
                     <Button size="sm" variant="ghost" label="위로" isDisabled={busy || idx === 0} onClick={() => moveItem(it, -1)}/>
                     <Button size="sm" variant="ghost" label="아래로" isDisabled={busy || idx === items.length - 1} onClick={() => moveItem(it, 1)}/>
-                    <Button size="sm" variant="ghost" label="그래프 보기" onClick={() => { setChartSel({ itemId: it.id, kindId: it.kinds[0]?.id || '' }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}/>
+                    <Button size="sm" variant="ghost" label="그래프 보기" onClick={() => { setChartSel({ itemId: it.id, kindId: it.kinds[0]?.id || '' }); pageScrollTo({ top: 0, behavior: 'smooth' }) }}/>
                     <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => removeItem(it)}/>
                   </HStack>
                   {views.map(({ k, v }, ki) => {

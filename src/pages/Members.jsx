@@ -26,6 +26,7 @@ import { insuranceFor } from '../lib/payDeduction'
 import { certStatus } from '../lib/healthCert'
 import ContractManager from '../components/ContractManager'
 import EmploymentCert from '../components/EmploymentCert'
+import { pageScrollTo } from '../lib/pageScroll'
 
 function calcTenure(joinDate, leaveDate) {
   if (!joinDate) return '—'
@@ -436,7 +437,7 @@ export default function Members() {
     setForm({...m, workDays: Array.isArray(m.workDays) ? m.workDays : [1,2,3,4,5], insFrom: ym,
       ins_pension: ins.pension || '', ins_health: ins.health || '', ins_care: ins.care || '', ins_employ: ins.employ || ''})
     setShowForm(true)
-    window.scrollTo({top:0,behavior:'smooth'})
+    pageScrollTo({top:0,behavior:'smooth'})
   }
 
   const totalSeverance = members.reduce((a,m)=>

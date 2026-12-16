@@ -21,6 +21,7 @@ import { AstryxPage, PageHeader, LedgerCard } from '../astryx/AstryxPage'
 import PillTabs from '../astryx/PillTabs'
 import TimeSelect from '../astryx/TimeSelect'
 import { PhotoField, PhotoThumbs } from '../astryx/PhotoField'
+import { pageScrollTo } from '../lib/pageScroll'
 
 const pad = n => String(n).padStart(2, '0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -112,7 +113,7 @@ export default function LostFound() {
   function startEdit(r) {
     setEditId(r.id); setDone(null)
     setForm({ date: r.date || todayStr(), time: r.time || '', spot: r.spot || '', spotText: r.spotText || '', item: r.item || '', memo: r.memo || '', keep: r.keep || '', keepText: r.keepText || '', photos: r.photos || [] })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    pageScrollTo({ top: 0, behavior: 'smooth' })
   }
   function cancelEdit() { setEditId(''); setForm(emptyForm()) }
   async function undo(id) {

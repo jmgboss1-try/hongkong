@@ -18,6 +18,7 @@ import { useAuth } from '../AuthContext'
 import RevenuePace from '../components/RevenuePace'
 import { syncBoostQuiet } from '../lib/boost'
 import { monthLabels, monthScheme, mixedLabel, isAfterCut, chLabels, ETC_HINT, HALL_HINT } from '../lib/revenueChannels'
+import { pageScrollTo } from '../lib/pageScroll'
 
 const pad = n => String(n).padStart(2,'0')
 const daysIn = ym => { const[y,m]=ym.split('-').map(Number); return new Date(y,m,0).getDate() }
@@ -241,7 +242,7 @@ export default function Revenue() {
       setDdangyeo(r[fieldKey(type,'ddangyeo')]||'')
     }
     if(DELIVERY_PLATFORMS.some(p=>(r[fieldKey(type,p.key)]||0)>0)) setShowDelDetail(true)
-    window.scrollTo({top:0, behavior:'smooth'})
+    pageScrollTo({top:0, behavior:'smooth'})
   }
 
   function cancelEdit() {

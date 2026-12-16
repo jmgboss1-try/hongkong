@@ -40,6 +40,11 @@ export default function Layout({ children }) {
   const { user, isOwner, isStore, isInvestor, isLegend, userData } = useAuth()
   // 예전 자료의 주민번호·시급 등을 개인 문서로, 급여를 사람별 복사본으로 한 번 옮김 (사장님 계정에서만)
   useEffect(() => { if (isOwner) migratePrivacy() }, [isOwner])
+  // 휴대폰에서 창은 고정하고 .main-content 만 스크롤 (아래 CSS). Layout 밖 화면(로그인·출퇴근·QR 메뉴)은 그대로
+  useEffect(() => {
+    document.documentElement.classList.add('hk-app')
+    return () => document.documentElement.classList.remove('hk-app')
+  }, [])
   useEffect(() => {
     const bar = tabbarRef.current, el = bar?.querySelector('[data-active="1"]')
     if (bar && el) bar.scrollLeft = el.offsetLeft - (bar.clientWidth - el.offsetWidth) / 2   // 페이지는 안 움직이고 탭줄만
@@ -298,7 +303,11 @@ export default function Layout({ children }) {
           .main-content {
             margin-left: 0 !important;
             padding: 70px 14px 80px !important;
+            /* 휴대폰: 창 대신 이 칸이 스크롤 (iOS 26 사파리에서 아래 탭줄이 화면 가운데에 걸리는 버그 피함, lib/pageScroll.js) */
+            height: 100dvh; min-height: 0 !important; box-sizing: border-box;
+            overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch;
           }
+          html.hk-app, html.hk-app body { height: 100%; overflow: hidden; }
         }
       `}</style>
     </div>

@@ -23,6 +23,7 @@ import { doc, getDoc, setDoc, collection, query, orderBy, limit, onSnapshot, upd
 import { MODES, DEFAULT_ITEMS, DEFAULT_SETTINGS, DAYS, won, catsOf, openState } from '../lib/menuData'
 import { toDate, hm } from '../lib/attendance'
 import { EVENTS, PRESETS, loadSound, saveSound, unlockAudio, audioReady, playEvent, setOrdersVisible, askNotify } from '../lib/orderSounds'
+import { pageScrollBy, pageScrollX, pageScrollY } from '../lib/pageScroll'
 
 // 사장님·매장 계정: QR 주문 받기 + 메뉴(가격·옵션·품절) 고치기
 // 주문은 orders 를 실시간으로 보고(onSnapshot) 새 주문이 오면 소리를 냄 — 포스에 이 화면을 띄워 두면 됨
@@ -245,9 +246,9 @@ function dragPlace(d) {
   if (!el) return
   const [ox, oy] = el._dragT || [0, 0]
   const r = el.getBoundingClientRect()
-  const natX = r.left - ox + window.scrollX, natY = r.top - oy + window.scrollY
-  const tx = d.nx0 + (d.cx + window.scrollX - d.px0) - natX
-  const ty = d.ny0 + (d.cy + window.scrollY - d.py0) - natY
+  const natX = r.left - ox + pageScrollX(), natY = r.top - oy + pageScrollY()
+  const tx = d.nx0 + (d.cx + pageScrollX() - d.px0) - natX
+  const ty = d.ny0 + (d.cy + pageScrollY() - d.py0) - natY
   el._dragT = [tx, ty]
   el.style.transform = `translate(${tx}px, ${ty}px)`
   el.style.transition = 'none'
@@ -305,7 +306,7 @@ function useDragSort() {
       const d = cur.current
       if (!d) return
       d.cx = e.clientX; d.cy = e.clientY
-      if (!d.horizontal) { if (e.clientY < 70) window.scrollBy(0, -12); else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 12) }
+      if (!d.horizontal) { if (e.clientY < 70) pageScrollBy(0, -12); else if (e.clientY > window.innerHeight - 70) pageScrollBy(0, 12) }
       dragPlace(d)
       target(e)
     }
@@ -325,12 +326,12 @@ function useDragSort() {
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
-    window.addEventListener('scroll', scroll, { passive:true })
+    document.addEventListener('scroll', scroll, { passive:true, capture:true })   // 휴대폰은 .main-content 가 스크롤
     return () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('scroll', scroll)
+      document.removeEventListener('scroll', scroll, { capture:true })
     }
   }, [active])
 
@@ -343,7 +344,7 @@ function useDragSort() {
       el.getAnimations?.().forEach(a => a.cancel())
       const r = el.getBoundingClientRect()
       cur.current = { key, group, onDrop, horizontal, over:null, after:false,
-        px0: e.clientX + window.scrollX, py0: e.clientY + window.scrollY, nx0: r.left + window.scrollX, ny0: r.top + window.scrollY, cx: e.clientX, cy: e.clientY }
+        px0: e.clientX + pageScrollX(), py0: e.clientY + pageScrollY(), nx0: r.left + pageScrollX(), ny0: r.top + pageScrollY(), cx: e.clientX, cy: e.clientY }
       setDrag({ key, group, over:null, after:false })
     },
     style: { cursor: drag?.key === key ? 'grabbing' : 'grab', touchAction:'none', userSelect:'none', WebkitUserSelect:'none' },
