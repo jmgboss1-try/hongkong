@@ -15,6 +15,7 @@ import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
 import { Badge } from '@astryxdesign/core/Badge'
+import { Grid } from '@astryxdesign/core/Grid'
 import { Button } from '@astryxdesign/core/Button'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
@@ -383,6 +384,26 @@ export default function ConsumptionAnalysis() {
     )
   }
 
+  // 선 색 = 분류 (한 품목 안에서 분류마다 다른 색), 점선 = 본사
+  const lineColor = x => ITEM_COLORS[Math.max(0, x.it.kinds.findIndex(k => k.id === x.kindId)) % ITEM_COLORS.length]
+  // 분류마다 지금 가장 싼 구매처가 본사보다 몇 % 싼지 한 줄씩
+  function saveLines(it) {
+    const out = []
+    for (const k of it.kinds) {
+      const hq = hqSrcFor(it, k, asOf)
+      const hu = hq ? unitOf(at(it, hq, asOf)) : null
+      const offers = chart.series.filter(x => x.itemId === it.id && x.kindId === k.id && !isHq(x.src))
+        .map(x => ({ x, u: unitOf(at(it, x.src, asOf)) })).filter(o => o.u != null).sort((a, b) => a.u - b.u)
+      if (!hu || !offers.length) continue
+      const best = offers[0], pct = Math.round((1 - best.u / hu) * 100)
+      const who = offerName(k.offers.find(o => o.id === best.x.src) || {})
+      const name = it.kinds.length > 1 ? `${kindLabel(k)}: ` : ''
+      out.push({ k: k.id, good: pct > 0, text: pct > 0 ? `${name}${who} ${pct}% 싸요 (본사 ${Math.round(hu).toLocaleString('ko-KR')}원 → ${Math.round(best.u).toLocaleString('ko-KR')}원/${it.unit})`
+        : pct < 0 ? `${name}본사가 ${-pct}% 더 싸요` : `${name}본사와 같아요` })
+    }
+    return out
+  }
+
   // ── 품목 편집 ──
   const blankKind = () => ({ id: newId(), name: '', monthly: '', hq: { price: '', qty: '', pack: '', note: '' }, offers: [] })
   const blankOffer = () => ({ id: newId(), vendor: '', price: '', qty: '', pack: '', prep: '', note: '' })
@@ -593,26 +614,50 @@ export default function ConsumptionAnalysis() {
                   {cItem.kinds.filter(k => chart.series.some(x => x.kindId === k.id)).map(k => <Button key={k.id} size="sm" variant={chartSel.kindId === k.id ? 'primary' : 'ghost'} label={kindLabel(k)} onClick={() => setChartSel(c => ({ ...c, kindId: k.id }))}/>)}
                 </HStack>
               )}
-              <Text type="supporting" color="secondary">1단위(kg·개)당 가격 · 최근 6달 · 품목마다 한 색, 본사는 점선 · 품목을 누르면 그 선만 진하게 보여요</Text>
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={chart.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="var(--color-border)" vertical={false}/>
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} minTickGap={12}/>
-                  <YAxis tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }} tickFormatter={n => n.toLocaleString('ko-KR')} width={56} tickLine={false} axisLine={false} domain={['auto', 'auto']}/>
-                  <Tooltip content={renderTip}/>
-                  {[...chart.series.filter(x => !lit(x)), ...chart.series.filter(lit)].map(x => {
-                    const on = lit(x)
-                    return <Line key={x.key} type="stepAfter" dataKey={x.key} name={x.name} stroke={x.color} strokeOpacity={on ? 1 : 0.15}
-                      strokeDasharray={isHq(x.src) ? '6 4' : undefined} strokeWidth={on ? (cItem ? 3 : 2) : 1.5}
-                      dot={on ? { r: cItem ? 3 : 2 } : false} activeDot={on ? { r: 5 } : false} connectNulls isAnimationActive={false}/>
-                  })}
-                </LineChart>
-              </ResponsiveContainer>
-              <HStack gap={2} wrap="wrap">
-                {chart.series.filter(x => cItem ? lit(x) : true).map(x => { const u = unitOf(at(x.it, x.src, asOf)); return u == null ? null : (
-                  <Badge key={x.key} variant={isHq(x.src) ? 'neutral' : 'info'} label={`${x.name} ${Math.round(u).toLocaleString('ko-KR')}원/${x.it.unit}`}/>
-                ) })}
-              </HStack>
+              {!cItem ? (
+                <>
+                  <Text type="supporting" color="secondary">품목마다 따로 그렸어요 · 1단위(kg·개)당 가격, 최근 6달 · 점선 = 본사, 실선 = 다른 구매처 · 색 = 분류 · 품목을 누르면 크게 보여요</Text>
+                  <Grid columns={{ minWidth: 280, max: 3, repeat: 'fit' }} gap={3}>
+                    {chartItems.map(it => {
+                      const ser = chart.series.filter(x => x.itemId === it.id)
+                      return (
+                        <Card key={it.id} variant="muted" padding={3}><VStack gap={1}>
+                          <HStack hAlign="between" vAlign="center" gap={1}>
+                            <Text weight="bold">{it.name}</Text>
+                            <Button size="sm" variant="ghost" label="크게 보기" onClick={() => setChartSel({ itemId: it.id, kindId: '' })}/>
+                          </HStack>
+                          <ResponsiveContainer width="100%" height={130}>
+                            <LineChart data={chart.rows} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
+                              <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} minTickGap={24}/>
+                              <YAxis tick={{ fontSize: 10, fill: 'var(--color-text-secondary)' }} tickFormatter={n => n.toLocaleString('ko-KR')} width={44} tickLine={false} axisLine={false} domain={['auto', 'auto']}/>
+                              <Tooltip content={renderTip}/>
+                              {ser.map(x => <Line key={x.key} type="stepAfter" dataKey={x.key} name={x.name} stroke={lineColor(x)} strokeDasharray={isHq(x.src) ? '5 4' : undefined}
+                                strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls isAnimationActive={false}/>)}
+                            </LineChart>
+                          </ResponsiveContainer>
+                          {saveLines(it).map(t => <Text key={t.k} type="supporting" color={t.good ? 'primary' : 'secondary'} weight={t.good ? 'bold' : 'normal'}>{t.text}</Text>)}
+                        </VStack></Card>
+                      )
+                    })}
+                  </Grid>
+                </>
+              ) : (
+                <>
+                  <Text type="supporting" color="secondary">1단위(kg·개)당 가격 · 최근 6달 · 점선 = 본사, 실선 = 다른 구매처 · 색 = 분류</Text>
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={chart.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                      <CartesianGrid stroke="var(--color-border)" vertical={false}/>
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={{ stroke: 'var(--color-border)' }} minTickGap={12}/>
+                      <YAxis tick={{ fontSize: 11, fill: 'var(--color-text-secondary)' }} tickFormatter={n => n.toLocaleString('ko-KR')} width={56} tickLine={false} axisLine={false} domain={['auto', 'auto']}/>
+                      <Tooltip content={renderTip}/>
+                      <Legend wrapperStyle={{ fontSize: 12 }}/>
+                      {chart.series.filter(lit).map(x => <Line key={x.key} type="stepAfter" dataKey={x.key} name={x.name} stroke={lineColor(x)}
+                        strokeDasharray={isHq(x.src) ? '6 4' : undefined} strokeWidth={3} dot={{ r: 3 }} activeDot={{ r: 5 }} connectNulls isAnimationActive={false}/>)}
+                    </LineChart>
+                  </ResponsiveContainer>
+                  {saveLines(cItem).filter(t => !chartSel.kindId || t.k === chartSel.kindId).map(t => <Text key={t.k} color={t.good ? 'primary' : 'secondary'} weight={t.good ? 'bold' : 'normal'}>{t.text}</Text>)}
+                </>
+              )}
             </VStack>
           )}
         </LedgerCard>
