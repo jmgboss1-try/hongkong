@@ -896,14 +896,34 @@ if(!isActive && !isRetired) return
                             <Text type="supporting" color="secondary" hasTabularNumbers>기본 {(display.basePay||0).toLocaleString()} + 주휴 {(display.weeklyHoliday||0).toLocaleString()}</Text>
                           </>}
                       <Text type="supporting" color="secondary" hasTabularNumbers>세전 {(display.totalPay||0).toLocaleString()}원{(display.deduction?.total||0)>0 ? ` · 공제 −${(display.deduction?.total||0).toLocaleString()}원` : ''}</Text>
-                      {(() => {   // 확정한 뒤 근무시간이 바뀜 (휴게 반영, 출퇴근 수정 등): 확정 금액은 그대로라 알려 줌
+                      {(() => {   // 확정한 뒤 계산이 바뀜 (휴게 반영, 출퇴근 수정, 주휴 8시간 상한 등): 확정 금액과 지금 계산을 나란히 보여 줌
                         if (!payroll[emp.uid]?.confirmedByOwner || display.isFixed) return null
                         const now = getComputed(emp)
                         if ((now.totalPay||0) === (display.totalPay||0)) return null
-                        return <>
-                          <Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>확정 뒤 근무시간이 바뀌었어요: 지금 계산 {now.totalHours}h {now.totalMins>0?now.totalMins+'m ':''}· 세전 {(now.totalPay||0).toLocaleString()}원</Text>
-                          {status!=='paid' && <Button size="sm" label="바뀐 시간으로 다시 확정" isDisabled={saving} onClick={()=>confirmOne(emp.uid)}/>}
-                        </>
+                        const w = n => (n||0).toLocaleString()
+                        const hrs = x => `${x.totalHours||0}h${x.totalMins>0 ? ` ${x.totalMins}m` : ''}`
+                        const sameHours = (now.totalHours||0)===(display.totalHours||0) && (now.totalMins||0)===(display.totalMins||0)
+                        const diff = (now.totalPay||0) - (display.totalPay||0)
+                        const why = sameHours && (now.basePay||0)===(display.basePay||0)
+                          ? '근무시간은 같고 주휴수당 계산만 달라졌어요. 주 40시간이 넘은 주는 주휴가 8시간분까지만이라 지금 계산이 맞아요.'
+                          : '확정한 뒤 출퇴근·휴게 시간이 고쳐져서 근무시간이 달라졌어요.'
+                        const row = (label, a, b) => (
+                          <HStack gap={3} hAlign="between"><Text type="supporting" color="secondary">{label}</Text>
+                            <Text type="supporting" hasTabularNumbers>{a} → <b>{b}</b></Text></HStack>)
+                        return (
+                          <Card variant="muted" padding={2}><VStack gap={1}>
+                            <Text type="supporting" weight="bold" color="accent">확정한 금액과 지금 계산이 달라요</Text>
+                            <Text type="supporting" color="secondary">왼쪽 = 확정한 금액 (직원 명세서에 나가는 금액), 오른쪽 = 지금 다시 계산한 금액</Text>
+                            {!sameHours && row('근무시간', hrs(display), hrs(now))}
+                            {(now.basePay||0)!==(display.basePay||0) && row('기본급', `${w(display.basePay)}원`, `${w(now.basePay)}원`)}
+                            {(now.weeklyHoliday||0)!==(display.weeklyHoliday||0) && row('주휴수당', `${w(display.weeklyHoliday)}원`, `${w(now.weeklyHoliday)}원`)}
+                            {row('세전', `${w(display.totalPay)}원`, `${w(now.totalPay)}원 (${diff>0?'+':''}${w(diff)}원)`)}
+                            <Text type="supporting" color="secondary">{why}</Text>
+                            {status!=='paid'
+                              ? <HStack gap={2} vAlign="center" wrap="wrap"><Button size="sm" label="지금 계산으로 다시 확정" isDisabled={saving} onClick={()=>confirmOne(emp.uid)}/><Text type="supporting" color="secondary">아래 실수령·명세서도 이 금액으로 바뀌어요</Text></HStack>
+                              : <Text type="supporting" color="secondary">이미 지급완료라 확정 금액 그대로 둬요. {diff<0 ? `이 달은 ${w(-diff)}원 더 준 셈이에요.` : `${w(diff)}원 덜 준 셈이라 다음 달 상여로 더해 줄 수 있어요.`}</Text>}
+                          </VStack></Card>
+                        )
                       })()}
                       {boostOf(emp.uid)>0 && <Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>부스트 시급 +{boostOf(emp.uid).toLocaleString()}원</Text>}
                       {bonusTotal-boostOf(emp.uid)>0 && <Text type="supporting" color="secondary" hasTabularNumbers>상여 +{(bonusTotal-boostOf(emp.uid)).toLocaleString()}원</Text>}
