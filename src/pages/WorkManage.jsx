@@ -98,8 +98,8 @@ function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos)
 
   if(absentDays.length === 0) {
     // 개근 → 주휴 지급
-    // 주휴수당 = (그 주 실제근무시간 / 40) × 8 × 시급
-    return Math.round((weekHours / 40) * 8 * wage)
+    // 주휴수당 = (그 주 실제근무시간 / 40) × 8 × 시급, 40시간이 넘어도 8시간이 최대
+    return Math.round((Math.min(weekHours, 40) / 40) * 8 * wage)
   }
 
   // 결근이 있는 경우 → 대타로 메꿨는지 확인
@@ -108,7 +108,7 @@ function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos)
   ).length
 
   if(subCount >= absentDays.length) {
-    return Math.round((weekHours / 40) * 8 * wage)
+    return Math.round((Math.min(weekHours, 40) / 40) * 8 * wage)
   }
 
   return 0

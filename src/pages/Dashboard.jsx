@@ -224,7 +224,7 @@ export default function Dashboard() {
               const subCount=Object.values(weekMemos).filter(m=>m&&m.includes('대타')).length
               if(absentDays.length===0||subCount>=absentDays.length){
                 const holidayHours=emp.holidayBase==='actual'?weekH:avgHours*workDays.length
-                totalWeeklyHoliday+=Math.round((holidayHours/40)*8*wage)
+                totalWeeklyHoliday+=Math.round((Math.min(holidayHours,40)/40)*8*wage)
               }
             }
           }

@@ -25,7 +25,7 @@ const DAYS_KR = ['일','월','화','수','목','금','토']
 
 function calcWeeklyHoliday(totalHours, wage) {
   if(totalHours < 15) return 0
-  return Math.round((totalHours/40)*8*wage)
+  return Math.round((Math.min(totalHours,40)/40)*8*wage)
 }
 
 export default function MySchedule() {

@@ -52,9 +52,9 @@ function getScheduleForMonth(emp, month) {
 function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos, holidayHours) {
   if(weekHours < 15) return 0
   const absentDays = workDays.filter(dow => (weekAttendance[dow]||0) === 0)
-  if(absentDays.length === 0) return Math.round((holidayHours/40)*8*wage)
+  if(absentDays.length === 0) return Math.round((Math.min(holidayHours,40)/40)*8*wage)
   const subCount = Object.values(weekMemos).filter(m=>m&&m.includes('대타')).length
-  if(subCount >= absentDays.length) return Math.round((holidayHours/40)*8*wage)
+  if(subCount >= absentDays.length) return Math.round((Math.min(holidayHours,40)/40)*8*wage)
   return 0
 }
 

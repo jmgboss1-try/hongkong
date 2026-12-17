@@ -183,7 +183,7 @@ function RealBoost({ cfg, rules, f, set, uid, people, pickWho, thisYm, prevYm })
   // 기본급 + 주휴 (내 기록과 같은 계산)
   const hours = Object.values(data?.wh || {}).reduce((a, v) => a + (+v || 0), 0) + Object.values(data?.we || {}).reduce((a, v) => a + (+v || 0), 0) / 60
   let holiday = 0
-  for (let w = 1; w <= 31; w += 7) { let h = 0; for (let d = w; d < w + 7 && d <= 31; d++) h += +(data?.wh?.[String(d).padStart(2, '0')] || 0); if (h >= 15) holiday += Math.round(h / 40 * 8 * wage) }
+  for (let w = 1; w <= 31; w += 7) { let h = 0; for (let d = w; d < w + 7 && d <= 31; d++) h += +(data?.wh?.[String(d).padStart(2, '0')] || 0); if (h >= 15) holiday += Math.round(Math.min(h, 40) / 40 * 8 * wage) }
   const basePay = Math.round(hours * wage) + holiday
   const hm = d => { const x = d?.toDate ? d.toDate() : new Date(d); return `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}` }
   const DAYS = ['일','월','화','수','목','금','토']
