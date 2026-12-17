@@ -86,9 +86,12 @@ const daysIn = ym => { const[y,m]=ym.split('-').map(Number); return new Date(y,m
 const mLabel = ym => { const[y,m]=ym.split('-'); return `${y}년 ${+m}월` }
 const DAYS_KR = ['일','월','화','수','목','금','토']
 
+// 결석사유에 '결근'이라고 적은 날이 있는 주는 대타가 있어도 주휴 없음 ('결근 아님'은 제외)
+const isAbsentMemo = m => typeof m === 'string' && m.includes('결근') && !m.replace(/\s/g,'').includes('결근아님')
 function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos) {
   // 그 주 실제 근무시간이 15시간 미만이면 미지급 (매주 독립 판단)
   if(weekHours < 15) return 0
+  if(Object.values(weekMemos).some(isAbsentMemo)) return 0
 
   // 소정근로일 중 결근일 계산
   const absentDays = workDays.filter(dow => {

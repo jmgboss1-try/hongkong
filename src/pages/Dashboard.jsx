@@ -23,6 +23,8 @@ import { bankSummary } from '../lib/bankRecon'
 import { ComposedChart, Bar, Line, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { loadPrivateMap } from '../lib/privateInfo'
 import { monthLabels, monthScheme, mixedLabel, isAfterCut } from '../lib/revenueChannels'
+// 결석사유에 '결근'이라고 적은 날이 있는 주는 대타가 있어도 주휴 없음 ('결근 아님'은 제외)
+const isAbsentMemo = m => typeof m === 'string' && m.includes('결근') && !m.replace(/\s/g,'').includes('결근아님')
 
 const pad = n => String(n).padStart(2,'0')
 const mLabel = ym => { const[y,m]=ym.split('-'); return `${y}년 ${+m}월` }
@@ -219,7 +221,7 @@ export default function Dashboard() {
                 }
               }
             }
-            if(weekH>=15){
+            if(weekH>=15 && !Object.values(weekMemos).some(isAbsentMemo)){
               const absentDays=workDays.filter(d=>(weekAttendance[d]||0)===0)
               const subCount=Object.values(weekMemos).filter(m=>m&&m.includes('대타')).length
               if(absentDays.length===0||subCount>=absentDays.length){

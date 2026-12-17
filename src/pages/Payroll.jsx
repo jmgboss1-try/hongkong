@@ -49,8 +49,11 @@ function getScheduleForMonth(emp, month) {
 }
 
 
+// 결석사유에 '결근'이라고 적은 날이 있는 주는 대타가 있어도 주휴 없음 ('결근 아님'은 제외)
+const isAbsentMemo = m => typeof m === 'string' && m.includes('결근') && !m.replace(/\s/g,'').includes('결근아님')
 function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos, holidayHours) {
   if(weekHours < 15) return 0
+  if(Object.values(weekMemos).some(isAbsentMemo)) return 0
   const absentDays = workDays.filter(dow => (weekAttendance[dow]||0) === 0)
   if(absentDays.length === 0) return Math.round((Math.min(holidayHours,40)/40)*8*wage)
   const subCount = Object.values(weekMemos).filter(m=>m&&m.includes('대타')).length
