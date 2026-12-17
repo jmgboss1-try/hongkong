@@ -77,6 +77,7 @@ function computeSalary(emp, wh, ex, empMemos, prevWh, prevEx, prevEmpMemos, curM
   const [cy,cm] = curMonth.split('-').map(Number)
   const prevMonthDays = cm===1 ? new Date(cy-1,12,0).getDate() : new Date(cy,cm-1,0).getDate()
   let totalHours=0, totalMins=0, totalWeeklyHoliday=0
+  const weeks = []   // 주마다 주휴 계산 내역 (확정 뒤 금액이 바뀐 이유 설명용)
 
   for(let d=1; d<=days; d++) {
     const dd = pad(d)
@@ -104,7 +105,9 @@ function computeSalary(emp, wh, ex, empMemos, prevWh, prevEx, prevEmpMemos, curM
         }
       }
       const holidayHours = holidayBase==='actual' ? weekH : avgHours * workDays.length
-      totalWeeklyHoliday += calcWeeklyHoliday(weekH, wage, workDays, weekAttendance, weekMemos, holidayHours)
+      const hol = calcWeeklyHoliday(weekH, wage, workDays, weekAttendance, weekMemos, holidayHours)
+      totalWeeklyHoliday += hol
+      weeks.push({ end: d, base: holidayHours, pay: hol, uncapped: hol > 0 ? Math.round((holidayHours/40)*8*wage) : 0 })
     }
   }
   const totalH = totalHours + totalMins/60
@@ -112,7 +115,7 @@ function computeSalary(emp, wh, ex, empMemos, prevWh, prevEx, prevEmpMemos, curM
   const totalPay = basePay + totalWeeklyHoliday
   const deduction = calcDeduction(totalPay, emp.employType||'part', insuranceFor(emp.insuranceHistory, curMonth))
   const netPay = totalPay - deduction.total
-  return { basePay, weeklyHoliday: totalWeeklyHoliday, totalPay, netPay, deduction, totalHours, totalMins, wage }
+  return { basePay, weeklyHoliday: totalWeeklyHoliday, totalPay, netPay, deduction, totalHours, totalMins, wage, weeks }
 }
 
 // ── 초과 가불 넘기기 (급여관리) ──
@@ -904,9 +907,29 @@ if(!isActive && !isRetired) return
                         const hrs = x => `${x.totalHours||0}h${x.totalMins>0 ? ` ${x.totalMins}m` : ''}`
                         const sameHours = (now.totalHours||0)===(display.totalHours||0) && (now.totalMins||0)===(display.totalMins||0)
                         const diff = (now.totalPay||0) - (display.totalPay||0)
-                        const why = sameHours && (now.basePay||0)===(display.basePay||0)
-                          ? '근무시간은 같고 주휴수당 계산만 달라졌어요. 주 40시간이 넘은 주는 주휴가 8시간분까지만이라 지금 계산이 맞아요.'
+                        // 주 40시간 넘은 주: 예전엔 넘은 만큼 주휴를 더 줬고, 지금은 8시간분까지만
+                        const capWeeks = (now.weeks||[]).filter(x => x.pay > 0 && x.uncapped > x.pay)
+                        const capDiff = capWeeks.reduce((a, x) => a + x.uncapped - x.pay, 0)
+                        const otherDiff = -diff - capDiff   // 주휴 상한 말고 다른 이유로 달라진 금액 (+면 줄어듦)
+                        const md = d => `${+curMonth.slice(5)}/${d}`
+                        const wkLabel = x => {
+                          if (x.end - 6 >= 1) return `${md(x.end-6)}~${md(x.end)} 주`
+                          const [yy, mm] = curMonth.split('-').map(Number), pd = new Date(yy, mm-1, 0)
+                          return `${pd.getMonth()+1}/${pd.getDate() + x.end - 6}~${md(x.end)} 주`
+                        }
+                        const hText = h => `${Math.round(h*10)/10}시간`
+                        const weekLine = x => `${wkLabel(x)}: 주 ${hText(x.base)} 기준 → 예전 ${hText(x.base/40*8)}분 ${w(x.uncapped)}원, 지금 8시간분 ${w(x.pay)}원 (${w(x.uncapped - x.pay)}원 차이)`
+                        const why = capWeeks.length
+                          ? `주 40시간이 넘은 주가 ${capWeeks.length}번 있었어요. 주휴수당은 법으로 하루치(최대 8시간분)까지라, 예전 계산은 넘은 만큼 더 줬고, 지금 계산이 맞아요.`
                           : '확정한 뒤 출퇴근·휴게 시간이 고쳐져서 근무시간이 달라졌어요.'
+                        const story = [
+                          `${emp.name}님 ${mLabel(curMonth)} 급여 설명`,
+                          `확정(지급) 세전 ${w(display.totalPay)}원 / 다시 계산 세전 ${w(now.totalPay)}원 (${diff>0?'+':''}${w(diff)}원)`,
+                          ...(capWeeks.length ? ['주휴수당은 일주일에 하루치, 최대 8시간분까지예요 (주 40시간이 넘어도 8시간분). 예전 계산은 40시간이 넘은 주에 넘은 만큼 더 계산했어요.', ...capWeeks.map(weekLine)] : []),
+                          ...(otherDiff !== 0 && capWeeks.length ? [`그 밖에 근무시간 변경으로 ${w(Math.abs(otherDiff))}원 ${otherDiff>0?'줄었어요':'늘었어요'}.`] : []),
+                          ...(!capWeeks.length ? [`근무시간: ${hrs(display)} → ${hrs(now)} (확정한 뒤 출퇴근·휴게 시간이 고쳐짐)`] : []),
+                          status==='paid' ? (diff<0 ? `이미 지급한 금액이 ${w(-diff)}원 많아요. 돌려받지 않고 그대로 둬요.` : `${w(diff)}원 덜 드렸어요. 다음 달 상여로 더해 드릴게요.`) : '바뀐 금액으로 다시 확정해요.',
+                        ].join('\n')
                         const row = (label, a, b) => (
                           <HStack gap={3} hAlign="between"><Text type="supporting" color="secondary">{label}</Text>
                             <Text type="supporting" hasTabularNumbers>{a} → <b>{b}</b></Text></HStack>)
@@ -919,6 +942,11 @@ if(!isActive && !isRetired) return
                             {(now.weeklyHoliday||0)!==(display.weeklyHoliday||0) && row('주휴수당', `${w(display.weeklyHoliday)}원`, `${w(now.weeklyHoliday)}원`)}
                             {row('세전', `${w(display.totalPay)}원`, `${w(now.totalPay)}원 (${diff>0?'+':''}${w(diff)}원)`)}
                             <Text type="supporting" color="secondary">{why}</Text>
+                            {capWeeks.map(x => <Text key={x.end} type="supporting" hasTabularNumbers>{weekLine(x)}</Text>)}
+                            {capWeeks.length > 0 && otherDiff !== 0 && <Text type="supporting" color="secondary" hasTabularNumbers>그 밖에 근무시간 변경으로 {w(Math.abs(otherDiff))}원 {otherDiff>0?'줄었어요':'늘었어요'}.</Text>}
+                            <HStack gap={2} vAlign="center" wrap="wrap">
+                              <Button size="sm" variant="secondary" label="직원에게 보낼 설명 복사" onClick={async ()=>{ try { await navigator.clipboard.writeText(story); alert('복사했어요. 카톡에 붙여 넣어 보내면 돼요.') } catch { prompt('아래 글을 복사해 보내세요', story) } }}/>
+                            </HStack>
                             {status!=='paid'
                               ? <HStack gap={2} vAlign="center" wrap="wrap"><Button size="sm" label="지금 계산으로 다시 확정" isDisabled={saving} onClick={()=>confirmOne(emp.uid)}/><Text type="supporting" color="secondary">아래 실수령·명세서도 이 금액으로 바뀌어요</Text></HStack>
                               : <Text type="supporting" color="secondary">이미 지급완료라 확정 금액 그대로 둬요. {diff<0 ? `이 달은 ${w(-diff)}원 더 준 셈이에요.` : `${w(diff)}원 덜 준 셈이라 다음 달 상여로 더해 줄 수 있어요.`}</Text>}
