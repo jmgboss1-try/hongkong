@@ -239,11 +239,35 @@ export const ruleText = r => isTwoStep(r)
 
 // 시급 부스트를 그 달 상여에 넣기 (bonuses/{ym} 에 id 'boost-…' 로, 이미 넣은 만큼은 빼고). rows: [{uid, amount}] 새로 넣을 금액
 export const isBoostBonus = b => String(b?.id || '').startsWith('boost-')
+// 아직 상여에 안 넣은 부스트가 어느 날 것인지: 날짜순으로 이미 넣은 금액을 먼저 채우고 남는 날 (u = computeBoost byUid 항목)
+export function unpaidBoostDays(u, paidWage = 0) {
+  const per = {}
+  for (const it of u?.items || []) per[it.dd] = (per[it.dd] || 0) + (it.wage || 0)
+  for (const a of u?.adjItems || []) if (a?.dd) per[a.dd] = (per[a.dd] || 0) + (Math.round(+a.amount) || 0)
+  let left = +paidWage || 0
+  const out = []
+  for (const dd of Object.keys(per).sort()) {
+    const amt = per[dd]
+    if (amt <= 0) { left -= amt; continue }
+    if (left >= amt) { left -= amt; continue }
+    left = 0; out.push(dd)
+  }
+  return out
+}
+const boostMemo = (m, days) => {
+  const d = (days || []).map(dd => `${m}/${+dd}`)
+  if (!d.length) return `${m}월 매출 부스트 (시급 추가)`
+  return `${d.length > 6 ? `${d[0]}~${d.at(-1)} 중 ${d.length}일` : d.join('·')} 매출 부스트 (시급 추가)`
+}
+// 시급 부스트를 상여에 넣기. rows: [{uid, amount, days}] (days = 이번에 넣는 부스트의 날짜 'dd', unpaidBoostDays)
+// 날짜는 넣은 날 (지난달 것을 나중에 넣으면 그 달 마지막 날), 이름에 어느 날 부스트인지 적음
 export async function addBoostToBonuses(ym, rows, paid = {}) {
   const bs = await getDoc(doc(db, 'bonuses', ym)), b = bs.exists() ? bs.data() : {}
   const [y, m] = ym.split('-').map(Number), last = `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+  const t = new Date(), today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+  const date = today.slice(0, 7) === ym ? today : last
   let n = Date.now()
-  for (const r of rows) b[r.uid] = [...(b[r.uid] || []), { id: `boost-${(n++).toString(36)}`, date: last, amount: r.amount, memo: `${m}월 매출 부스트 (시급 추가)` }]
+  for (const r of rows) b[r.uid] = [...(b[r.uid] || []), { id: `boost-${(n++).toString(36)}`, date, amount: r.amount, memo: boostMemo(m, r.days), ...(r.days?.length ? { boostDays: r.days } : {}) }]
   await setDoc(doc(db, 'bonuses', ym), b)
   syncPayslipsQuiet(ym)   // 직원이 보는 급여 복사본도 다시 씀
   const np = { ...paid }

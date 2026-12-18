@@ -21,7 +21,7 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import TimeSelect from '../astryx/TimeSelect'
 import { useAuth } from '../AuthContext'
-import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, rulesOn, dayTag, computeBoost, ruleText, isTwoStep, step1Of, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
+import { DEFAULT_BOOST, SLOT_LABEL, DAY_TYPES, rulesOn, dayTag, computeBoost, ruleText, isTwoStep, step1Of, syncBoostMonth, boostStart, bonusParts, extraOf, tenureAt, addBoostToBonuses, unpaidBoostDays, wageForMonth, saveBoostBoardQuiet, nextHistory } from '../lib/boost'
 import { loadPrivateMap, loadMyPrivate } from '../lib/privateInfo'
 import { perfectStreaks } from '../lib/avatarRules'
 import BoostCalc from '../components/BoostCalc'
@@ -147,9 +147,9 @@ export default function Boost() {
 
   // ── 지급 (사장님) ──
   async function payWage() {
-    const rows = staff.map(s => ({ uid: s.uid, amount: (res.byUid[s.uid]?.wage || 0) - (paid[s.uid]?.wage || 0) })).filter(r => r.amount > 0)
+    const rows = staff.map(s => ({ uid: s.uid, amount: (res.byUid[s.uid]?.wage || 0) - (paid[s.uid]?.wage || 0), days: unpaidBoostDays(res.byUid[s.uid], paid[s.uid]?.wage) })).filter(r => r.amount > 0)
     if (!rows.length) return alert('새로 넣을 시급 부스트가 없어요')
-    if (!window.confirm(`${rows.map(r => `${nameOf(r.uid)} ${won(r.amount)}`).join(', ')}\n\n${+month.slice(5)}월 상여에 넣을까요?`)) return
+    if (!window.confirm(`${rows.map(r => `${nameOf(r.uid)} ${won(r.amount)}${r.days.length ? ` (${r.days.map(d => `${+month.slice(5)}/${+d}`).join('·')})` : ''}`).join('\n')}\n\n${+month.slice(5)}월 상여에 넣을까요?`)) return
     setBusy(true)
     try {
       const np = await addBoostToBonuses(month, rows, paid)

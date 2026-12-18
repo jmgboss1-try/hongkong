@@ -8,7 +8,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { Table } from '@astryxdesign/core/Table'
 import { LedgerCard } from '../astryx/AstryxPage'
-import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses, wageForMonth, saveBoostBoardQuiet } from '../lib/boost'
+import { DEFAULT_BOOST, computeBoost, syncBoostMonth, addBoostToBonuses, unpaidBoostDays, wageForMonth, saveBoostBoardQuiet } from '../lib/boost'
 import { perfectStreaks } from '../lib/avatarRules'
 
 const won = n => `${Math.round(n || 0).toLocaleString('ko-KR')}원`
@@ -47,9 +47,9 @@ export default function BoostSummary({ month, staff, onPaid }) {
   if (!rows.length) return null
   const notYet = rows.reduce((a, r) => a + Math.max(0, r.wage - r.wagePaid), 0)
   async function pay() {
-    const list = rows.map(r => ({ uid: r.id, amount: r.wage - r.wagePaid, name: r.name })).filter(r => r.amount > 0)
+    const list = rows.map(r => ({ uid: r.id, amount: r.wage - r.wagePaid, name: r.name, days: unpaidBoostDays(res.byUid[r.id], r.wagePaid) })).filter(r => r.amount > 0)
     if (!list.length) return
-    if (!window.confirm(`${list.map(r => `${r.name} ${won(r.amount)}`).join(', ')}\n\n${+month.slice(5)}월 상여에 넣을까요?`)) return
+    if (!window.confirm(`${list.map(r => `${r.name} ${won(r.amount)}${r.days.length ? ` (${r.days.map(d => `${+month.slice(5)}/${+d}`).join('·')})` : ''}`).join('\n')}\n\n${+month.slice(5)}월 상여에 넣을까요?`)) return
     setBusy(true)
     try {
       const np = await addBoostToBonuses(month, list, paid)
