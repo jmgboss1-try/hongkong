@@ -8,6 +8,7 @@ import MyRewardSpin from '../components/MyRewardSpin'
 import AvatarEditor from '../components/AvatarEditor'
 import { loadMyPayslip, loadMyPrivate, writeMyPayFields } from '../lib/privateInfo'
 import { calcDeduction, insuranceFor } from '../lib/payDeduction'
+import { monthStatus, loadMonthContext } from '../lib/attendance'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -23,9 +24,20 @@ const daysIn = ym => { const[y,m]=ym.split('-').map(Number); return new Date(y,m
 const mLabel = ym => { const[y,m]=ym.split('-'); return `${y}년 ${+m}월` }
 const DAYS_KR = ['일','월','화','수','목','금','토']
 
-function calcWeeklyHoliday(totalHours, wage) {
-  if(totalHours < 15) return 0
+// 주휴: 급여관리처럼 일요일에 끝나는 주 (월~토 근무, 지난달에 걸친 주는 지난달 시간도 더함).
+// 출퇴근 기록에 결근이 있는 주는 주휴 없음 (사장님이 적는 결석사유는 직원이 못 읽어서 출퇴근 기록 기준)
+function calcWeeklyHoliday(totalHours, wage, absent) {
+  if(totalHours < 15 || absent) return 0
   return Math.round((Math.min(totalHours,40)/40)*8*wage)
+}
+const prevYm = ym => { const [y,m] = ym.split('-').map(Number); return m === 1 ? `${y-1}-12` : `${y}-${pad(m-1)}` }
+// 그 달 출퇴근 기록에서 결근으로 잡힌 날 ('dd' 목록, 결근 아님 처리한 날 제외)
+async function absentDaysOf(ym, uid, me) {
+  try {
+    const ctx = await loadMonthContext(ym)
+    const st = monthStatus({ ym, uid, user:me, recs:ctx.att[uid], holidays:ctx.holidays, subs:ctx.subs, plan:ctx.plan, since:ctx.since })
+    return st.days.filter(d => d.absent).map(d => d.dd)
+  } catch { return [] }
 }
 
 export default function MySchedule() {
@@ -36,6 +48,8 @@ export default function MySchedule() {
   })
   const [workHours, setWorkHours] = useState({}) // 사장이 입력한 근무시간
   const [workExtra, setWorkExtra] = useState({}) // 추가근무(분)
+  const [prevWork, setPrevWork] = useState({ wh:{}, ex:{} })   // 지난달 근무 (이번 달 첫 주 주휴용)
+  const [absent, setAbsent] = useState({ cur:[], prev:[] })     // 출퇴근 기록의 결근 날
   const [events, setEvents] = useState({})
   const [wage, setWage] = useState(10030)
 const [employType, setEmployType] = useState('part')
@@ -55,14 +69,21 @@ const [insHistory, setInsHistory] = useState([])   // 4대보험 고지 금액 �
       setLoading(true)
       try {
         // 시급·근무시간·추가근무·매장 일정·급여 확인을 한 번에 같이 불러옴
-        const [userSnap, whSnap, exSnap, evSnap, mine, priv] = await Promise.all([
+        const pm = prevYm(curMonth), safe = p => p.then(x => x.exists() ? x.data() : {}).catch(() => ({}))
+        const [userSnap, whSnap, exSnap, evSnap, mine, priv, pwh, pex, absCur, absPrev] = await Promise.all([
           getDoc(doc(db,'users',user.uid)),
           getDoc(doc(db,'workhours',curMonth)),
           getDoc(doc(db,'workextra',curMonth)),
           getDoc(doc(db,'events',curMonth)),
           loadMyPayslip(user.uid, curMonth),
           loadMyPrivate(user.uid, userData),
+          safe(getDoc(doc(db,'workhours',pm))),
+          safe(getDoc(doc(db,'workextra',pm))),
+          absentDaysOf(curMonth, user.uid, userData),
+          absentDaysOf(pm, user.uid, userData),
         ])
+        setPrevWork({ wh: pwh[user.uid] || {}, ex: pex[user.uid] || {} })
+        setAbsent({ cur: absCur, prev: absPrev })
         if(userSnap.exists()) {
           setWage(priv.wage||10030)
           setInsHistory(priv.insuranceHistory||[])
@@ -94,16 +115,18 @@ const [insHistory, setInsHistory] = useState([])   // 4대보험 고지 금액 �
   const totalH = totalHours + totalMins/60
   const totalWage = Math.round(totalH * wage)
 
-  // 주휴수당
+  // 주휴수당 (급여관리와 같은 주 나누기: 일요일에 끝나는 주의 월~토)
   let weeklyHoliday = 0
-  let weekStart = 1
-  while(weekStart <= 31) {
-    let weekH = 0
-    for(let d=weekStart;d<weekStart+7&&d<=31;d++) {
-      weekH += workHours[pad(d)] || 0
+  const prevDays = new Date(cy, cm-1, 0).getDate()
+  for(let d=1; d<=days; d++) {
+    if(new Date(cy,cm-1,d).getDay() !== 0) continue
+    let weekH = 0, weekAbsent = false
+    for(let wd=1; wd<=6; wd++) {
+      const pd = d - wd
+      if(pd >= 1) { const k = pad(pd); weekH += (workHours[k]||0) + (workExtra[k]||0)/60; if(absent.cur.includes(k)) weekAbsent = true }
+      else { const k = pad(prevDays + pd); weekH += (prevWork.wh[k]||0) + (prevWork.ex[k]||0)/60; if(absent.prev.includes(k)) weekAbsent = true }
     }
-    weeklyHoliday += calcWeeklyHoliday(weekH, wage)
-    weekStart += 7
+    weeklyHoliday += calcWeeklyHoliday(weekH, wage, weekAbsent)
   }
 
   const totalPay = totalWage + weeklyHoliday
