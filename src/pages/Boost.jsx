@@ -278,7 +278,7 @@ export default function Boost() {
                     <ProgressBar label={`${r.name || SLOT_LABEL[r.slot]} 진행`} isLabelHidden value={Math.min(sales, +r.threshold)} max={+r.threshold} variant={hit ? 'success' : 'accent'}/>
                     <Text type="supporting" color="secondary" hasTabularNumbers>{SLOT_LABEL[r.slot]} {won(sales)}{two ? ` / 1단계 ${won(s1)} · 2단계 ${won(r.threshold)}` : ` / 목표 ${won(r.threshold)}`}{!hit && sales > 0 ? ` · ${two ? (hit1 ? '2단계까지 ' : '1단계까지 ') : ''}${won(goal - sales)} 남음` : ''}</Text>
                     {two && hit1 && !hit && <Text type="supporting" weight="semibold">1단계 달성! 개근·근속 %가 있는 사람은 부스트가 붙어요. 2단계까지 넘으면 모두 시급 +{(+r.amount).toLocaleString('ko-KR')}원도 붙어요.</Text>}
-                    {hit1 && (() => { const ps = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people || []; return ps.length ? <Text type="supporting" hasTabularNumbers>받는 사람: {ps.map(p => `${nameOf(p.uid)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : null })()}
+                    {hit1 && (() => { const ps = (res.byDay[today] || []).find(x => x.rule.id === r.id)?.people || []; return ps.length ? <Text type="supporting" hasTabularNumbers>받는 사람: {ps.map(p => `${nameOf(p.uid)}${p.half && (isOwner || p.uid === user.uid) ? '(절반)' : ''}`).join(' · ')}</Text> : null })()}
                     {mine && !isOwner && !isStore && <Text type="supporting" weight="semibold" color="accent">나도 받아요: {splitText(mine)} · 일한 시간 {hoursLabel(mine.mins)}{mine.step === 1 ? ' (1단계: 개근·근속 %만)' : ` × 시급 +${(+r.amount).toLocaleString('ko-KR')}원`}{mine.half ? ` (${mine.late ? '지각' : '조퇴'}이라 ${cfg.penaltyPct}%)` : ''}</Text>}
                   </VStack>
                 )
@@ -349,7 +349,7 @@ export default function Boost() {
             {board.map((b, i) => (
               <ListItem key={b.uid}
                 label={<Text weight={b.uid === user.uid ? 'bold' : 'semibold'} color={b.uid === user.uid ? 'accent' : 'primary'}>{i + 1}. {nameOf(b.uid)}{b.uid === user.uid ? ' (나)' : ''}</Text>}
-                description={<HStack gap={1} wrap="wrap">{Object.entries(b.byRule).map(([name, n]) => <Badge key={name} variant="success" label={`${name} ${n}번`}/>)}{b.half > 0 && <Badge variant="warning" label={`지각·조퇴로 절반 ${b.half}번`}/>}{extraOfUid(b.uid).total > 0 && <Badge variant="info" label={`추가 +${extraOfUid(b.uid).total}%`}/>}</HStack>}
+                description={<HStack gap={1} wrap="wrap">{Object.entries(b.byRule).map(([name, n]) => <Badge key={name} variant="success" label={`${name} ${n}번`}/>)}{b.half > 0 && (isOwner || b.uid === user.uid) && <Badge variant="warning" label={`지각·조퇴로 절반 ${b.half}번`}/>}{extraOfUid(b.uid).total > 0 && <Badge variant="info" label={`추가 +${extraOfUid(b.uid).total}%`}/>}</HStack>}
                 endContent={<VStack gap={0} hAlign="end"><Text weight="bold" hasTabularNumbers>{b.n}번</Text><Text type="supporting" weight="semibold" color="accent" hasTabularNumbers>조건 시급 +{won(res.byUid[b.uid]?.base || 0)}</Text>{(isOwner || b.uid === user.uid) && (res.byUid[b.uid]?.extra || 0) > 0 && <Text type="supporting" color="secondary" hasTabularNumbers>개근·근속 +{won(res.byUid[b.uid].extra)}</Text>}</VStack>}/>
             ))}
           </List>
@@ -373,7 +373,7 @@ export default function Boost() {
                   {isOwner
                     ? (x.people.length ? <Text type="supporting" hasTabularNumbers>{x.people.map(p => `${nameOf(p.uid)} ${rewardText(p)}${p.half ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>)
                     : <VStack gap={0}>
-                        {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half && !isStore ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
+                        {x.people.length ? <Text type="supporting" hasTabularNumbers>받은 사람: {x.people.map(p => `${nameOf(p.uid)}${p.half && p.uid === user.uid ? '(절반)' : ''}`).join(' · ')}</Text> : <Text type="supporting" color="secondary">그 타임에 출퇴근 기록이 있는 직원이 없어요</Text>}
                         {(() => { const p = x.people.find(q => q.uid === user.uid); return p ? <Text type="supporting" weight="semibold" color="accent">나: {splitText(p)}{p.half ? ` (${cfg.penaltyPct}%)` : ''}</Text> : null })()}
                       </VStack>}
                 </VStack>

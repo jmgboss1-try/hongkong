@@ -86,7 +86,9 @@ const ST_CSS = `@keyframes stGrow { from { transform: scaleX(0) } to { transform
 @media (prefers-reduced-motion: reduce) { .st-grow, .st-from-r, .st-from-l, .st-pop, .st-pulse, .st-now, .st-in { animation: none } }`
 
 export default function Staff() {
-  const { isOwner } = useAuth()
+  const { isOwner, user } = useAuth()
+  // 다른 직원의 지각·조퇴·결근과 실제 출퇴근 시각은 사장님과 본인만 봄
+  const seeAtt = u => isOwner || u?.uid === user?.uid
   const [weekOffset, setWeekOffset] = useState(0)
   const goWeek = w => setWeekOffset(w)
   const [staff, setStaff] = useState([])
@@ -307,6 +309,14 @@ export default function Staff() {
     .map(({u,c}) => {
       const s = c.shifts[0], inD = toDate(c.rec?.in), outD = toDate(c.rec?.out)
       let state, color
+      if (!seeAtt(u)) {
+        if (outD) { state = '퇴근'; color = T.sub }
+        else if (inD) { state = '근무 중'; color = T.green }
+        else if (c.absent) { state = '오늘 못 와요'; color = T.sub }
+        else if (s && !(s.end && nowMin >= endMinOf(s))) { state = `${s.start} 출근 예정`; color = T.sub }
+        else { state = '—'; color = T.sub }
+        return { u, c, s, state, color, order: s ? toMin(s.start) : 9999 }
+      }
       if (outD) { state = `퇴근 ${hm(outD)}`; color = T.sub }
       else if (c.absent && !inD) { state = '당일 결근 (오늘 못 와요)'; color = T.red }
       else if (inD) { state = `근무 중 · ${hm(inD)} 출근${c.st?.late ? ` (지각 ${c.st.late}분)` : ''}`; color = c.st?.late ? T.red : T.green }
@@ -365,8 +375,9 @@ export default function Staff() {
               // 오늘 하루 막대의 눈금: 가장 이른 출근 ~ 가장 늦은 퇴근(예정) 시각
               const minOf = d => d.getHours()*60 + d.getMinutes()
               let a0 = 24*60, a1 = 0
-              todayRows.forEach(({s, c}) => {
+              todayRows.forEach(({u, s, c}) => {
                 if (s) { a0 = Math.min(a0, toMin(s.start)); a1 = Math.max(a1, endMinOf(s)) }
+                if (!seeAtt(u)) return
                 const i = toDate(c.rec?.in), o = toDate(c.rec?.out)
                 if (i && !isNaN(i)) a0 = Math.min(a0, minOf(i))
                 if (o && !isNaN(o)) a1 = Math.max(a1, minOf(o))
@@ -378,9 +389,9 @@ export default function Staff() {
               return <>
                 <List hasDividers edge="flush">
                   {todayRows.map(({u, s, state, c}, i) => {
-                    const inD = toDate(c.rec?.in), outD = toDate(c.rec?.out)
-                    const working = inD && !outD, late = !inD && s && nowMin > toMin(s.start)
-                    const bad = late || c.st?.late
+                    const inD = toDate(c.rec?.in), outD = toDate(c.rec?.out), see = seeAtt(u)
+                    const working = inD && !outD, late = see && !inD && s && nowMin > toMin(s.start) && !c.absent
+                    const bad = see && (late || c.st?.late)
                     return (
                       <ListItem key={u.uid} align="start"
                         startContent={<StatusDot variant={outD ? 'neutral' : working ? 'success' : late ? 'error' : 'neutral'} label={outD ? '퇴근' : working ? '근무 중' : late ? '아직 안 옴' : '출근 예정'} isPulsing={!!(working || late)}/>}
@@ -391,7 +402,7 @@ export default function Staff() {
                             <div aria-hidden="true" style={{position:'relative', height:8, borderRadius:4, background:'var(--color-background-muted)', marginTop:6}}>
                               {s && <span className="st-grow" style={{position:'absolute', top:0, bottom:0, left:pct(toMin(s.start)), width:wid(toMin(s.start), endMinOf(s)), borderRadius:4,
                                 background:'rgba(var(--hk-accent-rgb),.16)', border:'1px dashed rgba(var(--hk-accent-rgb),.45)', boxSizing:'border-box', animationDelay:`${i*50}ms`}}/>}
-                              {inD && <span className="st-grow" style={{position:'absolute', top:1, bottom:1, left:pct(minOf(inD)), width:wid(minOf(inD), outD ? minOf(outD) : nowMin), borderRadius:3,
+                              {inD && see && <span className="st-grow" style={{position:'absolute', top:1, bottom:1, left:pct(minOf(inD)), width:wid(minOf(inD), outD ? minOf(outD) : nowMin), borderRadius:3,
                                 background: outD ? T.faint : T.green, animationDelay:`${120 + i*50}ms`}}/>}
                               {showNow && <span className="st-now" style={{position:'absolute', top:-3, bottom:-3, left:pct(nowMin), width:2, marginLeft:-1, borderRadius:1, background:T.accent}}/>}
                             </div>
@@ -443,7 +454,7 @@ export default function Staff() {
               }
               if (row.kind === 'count') { const l = shiftsByDay[i]; return <Text weight="bold" hasTabularNumbers>{l.length ? `${l.length}명` : ''}</Text> }
               const u = row.u, c = cellOf(u, d)
-              const inD = toDate(c.rec?.in), outD = toDate(c.rec?.out)
+              const inD = toDate(c.rec?.in), outD = toDate(c.rec?.out), see = seeAtt(u)
               if (c.closed) return <Text type="supporting" color="secondary">—</Text>
               const body = (
                 <VStack gap={0}>
@@ -453,8 +464,8 @@ export default function Staff() {
                   {c.gaveAway && <Text type="supporting" color="secondary">대타 {nameOf(c.gaveAway.confirmedUid)}</Text>}
                   {c.seeking && !c.gaveAway && !c.past && <Badge variant="warning" label="대타 구하는 중"/>}
                   {c.covering.map((v,k) => <Text key={k} type="supporting" weight="semibold" hasTabularNumbers>{v.start}~{v.end} {nameOf(v.for)} 대신</Text>)}
-                  {inD && <Text type="supporting" hasTabularNumbers color={c.st?.late || c.st?.leftEarly ? 'accent' : 'secondary'}>{hm(inD)}~{outD ? hm(outD) : ''}{c.st?.late ? ` 지각${c.st.late}분` : ''}{c.st?.leftEarly ? ' 조퇴' : ''}</Text>}
-                  {c.absent && !c.rec?.in ? <Badge variant="error" label="당일 결근"/> : c.missing && <Text type="supporting" weight="bold" color="accent">{c.past ? '결근' : '아직 안 옴'}</Text>}
+                  {inD && see && <Text type="supporting" hasTabularNumbers color={c.st?.late || c.st?.leftEarly ? 'accent' : 'secondary'}>{hm(inD)}~{outD ? hm(outD) : ''}{c.st?.late ? ` 지각${c.st.late}분` : ''}{c.st?.leftEarly ? ' 조퇴' : ''}</Text>}
+                  {!see ? null : c.absent && !c.rec?.in ? <Badge variant="error" label="당일 결근"/> : c.missing && <Text type="supporting" weight="bold" color="accent">{c.past ? '결근' : '아직 안 옴'}</Text>}
                   {isOwner && c.absent?.reason && !c.rec?.in && <Text type="supporting" color="secondary">{c.absent.reason}</Text>}
                   {!c.planned && !c.override?.off && !c.covering.length && !inD && <Text color="secondary">{isOwner ? '+' : '·'}</Text>}
                 </VStack>
