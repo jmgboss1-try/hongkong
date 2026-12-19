@@ -86,6 +86,34 @@ const offerName = o => o?.vendor || '구매처'
 const kindLabel = k => k?.name || '기본'
 function monthsBack(ym, n) { const out = [], d = new Date(+ym.slice(0,4), +ym.slice(5,7) - 1, 1); for (let i = 0; i < n; i++) { out.unshift(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() - 1) } return out }
 
+// 본사 대비 한눈에: '본사보다 N원 싸게 샀어요' + 두 막대 (본사였다면 / 실제로 낸 돈), 빠진 만큼이 아낀 돈
+function SavingBars({ hq, paid, missed, noHq }) {
+  const gain = hq - paid, max = Math.max(hq, paid, 1)
+  const pct = hq > 0 ? Math.round(Math.abs(gain) / hq * 100) : 0
+  const bar = (label, v, color, note) => (
+    <VStack gap={1}>
+      <HStack hAlign="between" vAlign="center"><Text color="secondary">{label}</Text><Text weight="semibold" hasTabularNumbers>{won(v)}</Text></HStack>
+      <div style={{ height: 14, borderRadius: 7, background: 'var(--color-background-muted)', overflow: 'hidden' }}>
+        <div style={{ width: `${Math.max(2, v / max * 100)}%`, height: '100%', borderRadius: 7, background: color }}/>
+      </div>
+      {note}
+    </VStack>
+  )
+  return (
+    <VStack gap={3}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text type="large" weight="bold" hasTabularNumbers>{gain >= 0 ? `본사보다 ${won(gain)} 싸게 샀어요` : `본사보다 ${won(-gain)} 더 냈어요`}</Text>
+        {pct > 0 && <Badge variant={gain >= 0 ? 'success' : 'error'} label={gain >= 0 ? `${pct}% 아낌` : `${pct}% 더 냄`}/>}
+      </HStack>
+      {bar('본사에서 샀다면', hq, 'var(--color-border)')}
+      {bar('실제로 낸 돈', paid, gain >= 0 ? 'var(--color-icon-green)' : 'var(--color-accent)',
+        gain > 0 && <Text type="supporting" color="secondary">막대가 짧은 만큼({won(gain)})이 아낀 돈이에요</Text>)}
+      {missed > 0 && <Text type="supporting" color="secondary">본사에서 산 것 중 가장 싼 곳보다 더 낸 돈 {won(missed)}</Text>}
+      {noHq > 0 && <Text type="supporting" color="secondary">본사 가격이 없어 빠진 기록 {noHq}건 (아래에 있어요)</Text>}
+    </VStack>
+  )
+}
+
 export default function ConsumptionAnalysis() {
   const [items, setItems] = useState([])
   const [month, setMonth] = useState(thisMonth())
@@ -311,7 +339,6 @@ export default function ConsumptionAnalysis() {
   const counted = rows.filter(r => r.hqCost != null)
   const sumHq = counted.reduce((a, r) => a + r.hqCost, 0)
   const sumPaid = counted.reduce((a, r) => a + r.amount, 0)
-  const sumGain = sumHq - sumPaid
   const sumMissed = rows.reduce((a, r) => a + r.missed, 0)
   const noHq = rows.length - counted.length
   const history = Object.fromEntries(Object.entries(prevBuys).map(([m, bs]) => [m, bs.reduce((a, b) => a + (buyCalc(b).gain || 0), 0)]))
@@ -521,15 +548,7 @@ export default function ConsumptionAnalysis() {
 
       <LedgerCard title={`${mLabel(month)} 본사 대비`}>
         {rows.length === 0 ? <Text color="secondary">이 달 구매 기록이 없어요. 아래 '입고 적기'에 산 개수를 적으면 본사로 샀을 때와 비교해 드려요.</Text> : (
-          <Ledger
-            rows={<>
-              <LedgerRow label="본사로 샀다면" value={sumHq}/>
-              <LedgerRow label="실제로 낸 돈" value={sumPaid} minus/>
-              {sumMissed > 0 && <LedgerRow sub label="본사에서 사서 더 낸 돈" note="가장 싼 곳 기준" value={sumMissed} tone="bad"/>}
-              {noHq > 0 && <LedgerRow sub label={`본사 가격이 없어 빠진 기록 ${noHq}건`} note="아래에 있어요" text=""/>}
-            </>}
-            total={<LedgerRow strong label={sumGain >= 0 ? '내가 더 가져간 돈' : '본사보다 더 낸 돈'} text={signWon(sumGain)} tone={sumGain < 0 ? 'bad' : undefined}/>}
-          />
+          <SavingBars hq={sumHq} paid={sumPaid} missed={sumMissed} noHq={noHq}/>
         )}
         {noHq > 0 && (
           <Card variant="muted">
