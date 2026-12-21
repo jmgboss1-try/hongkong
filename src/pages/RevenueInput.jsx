@@ -16,6 +16,7 @@ import CountUp from '../components/CountUp'
 import { db, auth } from '../firebase'
 import { compressImage } from '../components/PhotoAttach'
 import { PhoneReceiveDialog } from '../astryx/PhotoField'
+import { CalcButton } from '../astryx/AddCalc'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
 import { chLabels, isNewChannels, ETC_HINT, HALL_HINT, CHANGE_NOTICE_UNTIL } from '../lib/revenueChannels'
@@ -254,9 +255,15 @@ export default function RevenueInput() {
   const doneOf = k => (k==='early'&&hasEarly)||(k==='morning'&&hasMorning)||(k==='middle'&&hasMiddle)||(k==='close'&&hasClose)
   const digits = v => v.replace(/[^0-9]/g, '')
   // 금액 칸: 쉼표 찍어 보여주고 숫자만 받음 (값은 숫자 문자열 그대로)
+  // 오른쪽 '계산' 버튼: 중간에 들어온 주문 금액을 더해 합계를 넣는 작은 계산기
   const money = (label, val, set, extra = {}) => (
-    <TextInput label={label} value={val === '' || val == null ? '' : won(+val)} onChange={v=>set(digits(v))}
-      inputMode="numeric" placeholder="0" size="lg" {...extra}/>
+    <HStack gap={2} vAlign="end" width="100%">
+      <VStack gap={0} width="100%">
+        <TextInput label={label} value={val === '' || val == null ? '' : won(+val)} onChange={v=>set(digits(v))}
+          inputMode="numeric" placeholder="0" size="lg" {...extra}/>
+      </VStack>
+      <CalcButton label={label} value={val} onApply={set}/>
+    </HStack>
   )
   // 배달앱별 금액 (오전은 얼리를 뺀 10:30 이후 금액)
   const appParts = session => DELIVERY_PLATFORMS
