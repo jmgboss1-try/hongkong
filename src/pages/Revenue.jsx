@@ -333,7 +333,7 @@ export default function Revenue() {
   // 금액 입력 (쉼표 찍어 보여주고 숫자만 받음)
   const moneyIn = (label, val, set) => (
     <HStack gap={2} vAlign="end" width="100%">
-      <VStack gap={0} width="100%">
+      <VStack gap={0} width="calc(100% - 56px)">
         <TextInput label={label} value={val === '' || val == null ? '' : (+val).toLocaleString('ko-KR')} onChange={v => set(v.replace(/[^0-9]/g, ''))} inputMode="numeric" placeholder="0"/>
       </VStack>
       <CalcButton label={label} value={val} onApply={set} size="md"/>

@@ -10,11 +10,22 @@ import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout
 
 const won = n => Math.round(n || 0).toLocaleString('ko-KR')
 
-// 계산기 열기 버튼 (금액 칸 오른쪽)
+// 계산기 그림 (선 그림, 글자색을 따라감)
+function CalcIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/>
+      <rect x="7.5" y="5.5" width="9" height="4" rx="1"/>
+      <path d="M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01"/>
+    </svg>
+  )
+}
+
+// 계산기 열기 버튼 (금액 칸 오른쪽, 계산기 그림만)
 export function CalcButton({ label, value, onApply, size = 'lg' }) {
   const [open, setOpen] = useState(false)
   return <>
-    <Button label="계산" size={size} onClick={() => setOpen(true)}/>
+    <Button label={`${label} 계산기`} isIconOnly icon={<CalcIcon/>} size={size} onClick={() => setOpen(true)}/>
     {open && <AddCalc label={label} start={+value || 0} onClose={() => setOpen(false)}
       onApply={v => { onApply(String(v)); setOpen(false) }}/>}
   </>
@@ -65,7 +76,7 @@ export default function AddCalc({ label, start, onApply, onClose }) {
 
   return (
     <Dialog isOpen onOpenChange={o => { if (!o) onClose() }} width={360} maxHeight="94dvh">
-      <DialogLayout header={<DialogHeader title={`${label} 계산기`} subtitle="들어온 주문 금액을 더하면 합계가 칸에 들어가요" onOpenChange={o => { if (!o) onClose() }}/>}
+      <DialogLayout header={<DialogHeader title={`${String(label).replace(/\s*\(.*\)\s*/, '')} 계산기`} subtitle="주문 금액을 더하면 합계가 칸에 들어가요" onOpenChange={o => { if (!o) onClose() }}/>}
         content={<LayoutContent padding={0}>
           <VStack gap={3} padding={4}>
             <Card variant="muted" padding={3}>
@@ -89,10 +100,8 @@ export default function AddCalc({ label, start, onApply, onClose }) {
               {key('00', () => press('00'))}{key('0', () => press('0'))}{key('000', () => press('000'))}{key('취소', undo)}
             </Grid>
             {total < 0 && <Text type="supporting" color="error">합계가 0보다 작아요. 넣으면 0원이 돼요</Text>}
-            <HStack gap={2}>
-              <Button label="비우기" onClick={clear}/>
-              <Button label={`${won(Math.max(0, total))}원 넣기`} variant="primary" width="100%" onClick={apply}/>
-            </HStack>
+            <Button label={`${won(Math.max(0, total))}원 넣기`} variant="primary" size="lg" width="100%" onClick={apply}/>
+            <Button label="비우기" variant="ghost" width="100%" onClick={clear}/>
           </VStack>
         </LayoutContent>}/>
     </Dialog>

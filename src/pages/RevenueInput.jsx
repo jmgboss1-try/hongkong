@@ -258,7 +258,7 @@ export default function RevenueInput() {
   // 오른쪽 '계산' 버튼: 중간에 들어온 주문 금액을 더해 합계를 넣는 작은 계산기
   const money = (label, val, set, extra = {}) => (
     <HStack gap={2} vAlign="end" width="100%">
-      <VStack gap={0} width="100%">
+      <VStack gap={0} width="calc(100% - 56px)">
         <TextInput label={label} value={val === '' || val == null ? '' : won(+val)} onChange={v=>set(digits(v))}
           inputMode="numeric" placeholder="0" size="lg" {...extra}/>
       </VStack>
