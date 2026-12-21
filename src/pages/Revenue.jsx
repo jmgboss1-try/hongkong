@@ -3,6 +3,7 @@ import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text, Heading } from '@astryxdesign/core/Text'
 import { Button } from '@astryxdesign/core/Button'
 import { TextInput } from '@astryxdesign/core/TextInput'
+import { CalcButton } from '../astryx/AddCalc'
 import { Selector } from '@astryxdesign/core/Selector'
 import { Divider } from '@astryxdesign/core/Divider'
 import { Table } from '@astryxdesign/core/Table'
@@ -331,7 +332,12 @@ export default function Revenue() {
 
   // 금액 입력 (쉼표 찍어 보여주고 숫자만 받음)
   const moneyIn = (label, val, set) => (
-    <TextInput label={label} value={val === '' || val == null ? '' : (+val).toLocaleString('ko-KR')} onChange={v => set(v.replace(/[^0-9]/g, ''))} inputMode="numeric" placeholder="0"/>
+    <HStack gap={2} vAlign="end" width="100%">
+      <VStack gap={0} width="100%">
+        <TextInput label={label} value={val === '' || val == null ? '' : (+val).toLocaleString('ko-KR')} onChange={v => set(v.replace(/[^0-9]/g, ''))} inputMode="numeric" placeholder="0"/>
+      </VStack>
+      <CalcButton label={label} value={val} onApply={set} size="md"/>
+    </HStack>
   )
   // Astryx 장부 줄 (금액이 굴러가며 바뀜)
   const row = (label, value, o = {}) => <LedgerRow key={o.key || label} label={label} value={value} note={o.note} sub={o.sub} strong={o.strong} text={o.text}/>

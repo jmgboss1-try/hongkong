@@ -11,10 +11,10 @@ import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout
 const won = n => Math.round(n || 0).toLocaleString('ko-KR')
 
 // 계산기 열기 버튼 (금액 칸 오른쪽)
-export function CalcButton({ label, value, onApply }) {
+export function CalcButton({ label, value, onApply, size = 'lg' }) {
   const [open, setOpen] = useState(false)
   return <>
-    <Button label="계산" size="lg" onClick={() => setOpen(true)}/>
+    <Button label="계산" size={size} onClick={() => setOpen(true)}/>
     {open && <AddCalc label={label} start={+value || 0} onClose={() => setOpen(false)}
       onApply={v => { onApply(String(v)); setOpen(false) }}/>}
   </>
