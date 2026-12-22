@@ -29,6 +29,7 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout'
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import { pageScrollTo } from '../lib/pageScroll'
+import OrderReminder from '../components/OrderReminder'
 
 const pad = n => String(n).padStart(2, '0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -573,6 +574,8 @@ export default function ConsumptionAnalysis() {
           </HStack>
         )}
       </LedgerCard>
+
+      <OrderReminder/>
 
       <LedgerCard title="입고 적기 (입고일 기준)">
         {items.length === 0 ? <Text color="secondary">먼저 아래 '품목별 가격'에서 품목을 추가해 주세요.</Text> : (
