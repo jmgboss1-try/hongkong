@@ -201,18 +201,36 @@ export async function loadMonthContext(ym) {
 // ── 대타 → 주휴 ──
 // 주휴 계산은 빠진 날 비고에 '대타'가 있으면 그 주 주휴를 살려줌. 대타 게시판에서 확정된 날은
 // 비고를 안 적어도 '대타'로 본다 (계산용 사본만 바꾸고 저장된 비고는 그대로)
+// 주휴 계산에서 빠진 근무일을 메꿔 주는 비고: '대타' 또는 근무표의 '미리 말한 휴무'
+export const OFF_MEMO = '미리 말한 휴무'
+export const coversAbsence = m => typeof m === 'string' && (m.includes('대타') || m.includes(OFF_MEMO))
 export function withSubMemos(memos, subs, ym) {
   const out = { ...(memos||{}) }
   for (const r of subs||[]) {
-    if (!r?.confirmedUid || !r.requesterUid || String(r.date).slice(0,7) !== ym) continue
+    if (!r?.requesterUid || String(r.date).slice(0,7) !== ym) continue
+    if (!r.offDay && !r.confirmedUid) continue
     const dd = r.date.slice(8,10)
     const cur = out[r.requesterUid]?.[dd] || ''
-    if (cur.includes('대타')) continue
-    out[r.requesterUid] = { ...(out[r.requesterUid]||{}), [dd]: cur ? `${cur} (대타)` : '대타' }
+    if (coversAbsence(cur)) continue
+    const tag = r.offDay ? OFF_MEMO : '대타'
+    out[r.requesterUid] = { ...(out[r.requesterUid]||{}), [dd]: cur ? `${cur} (${tag})` : tag }
   }
   return out
 }
-export const loadSubs = () => getDoc(doc(db,'substitutes','requests')).then(s => s.exists() ? (s.data().list||[]) : []).catch(() => [])
+// 대타 게시판의 요청 + (yms를 주면) 그 달 근무표에서 '미리 말한 휴무'로 바꾼 날({off:true})을 offDay 항목으로 붙임
+export const loadSubs = async (yms = []) => {
+  const [subs, ...plans] = await Promise.all([
+    getDoc(doc(db,'substitutes','requests')).then(s => s.exists() ? (s.data().list||[]) : []).catch(() => []),
+    ...yms.map(ym => getDoc(doc(db,'schedule',ym)).then(s => s.exists() ? s.data() : {}).catch(() => ({}))),
+  ])
+  const offs = []
+  plans.forEach((p, i) => {
+    for (const [uid, days] of Object.entries(p?.shifts || {}))
+      for (const [dd, v] of Object.entries(days || {}))
+        if (v?.off) offs.push({ requesterUid: uid, date: `${yms[i]}-${dd}`, offDay: true })
+  })
+  return [...subs, ...offs]
+}
 
 // ── 근무표 (스케쥴 탭에서 주마다 짜는 예정) ──
 // schedule/{YYYY-MM} = { shifts: { uid: { dd: {start,end} | {off:true} } }, closeAt: { dd: 'HH:MM' } }

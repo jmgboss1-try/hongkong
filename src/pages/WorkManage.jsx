@@ -18,7 +18,7 @@ import { AstryxPage, Legacy, PageHeader, LedgerCard, Ledger, LedgerRow } from '.
 import { db } from '../firebase'
 import { doc, getDoc, setDoc, collection, getDocs, deleteField } from 'firebase/firestore'
 import AttendancePanel from '../components/AttendancePanel'
-import { withSubMemos, loadSubs, dayStatus, hm, toDate } from '../lib/attendance'
+import { withSubMemos, loadSubs, coversAbsence, dayStatus, hm, toDate } from '../lib/attendance'
 import { loadPrivateMap } from '../lib/privateInfo'
 
 const pad = n => String(n).padStart(2,'0')
@@ -106,9 +106,7 @@ function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos)
   }
 
   // 결근이 있는 경우 → 대타로 메꿨는지 확인
-  const subCount = Object.values(weekMemos).filter(memo =>
-    memo && memo.includes('대타')
-  ).length
+  const subCount = Object.values(weekMemos).filter(coversAbsence).length
 
   if(subCount >= absentDays.length) {
     return Math.round((Math.min(weekHours, 40) / 40) * 8 * wage)
@@ -156,7 +154,7 @@ export default function WorkManage() {
         getDoc(doc(db,'workhours',prevMonth)),
         getDoc(doc(db,'workextra',prevMonth)),
         getDoc(doc(db,'workmemos',prevMonth)),
-        loadSubs(),
+        loadSubs([curMonth, prevMonth]),
         getDoc(doc(db,'attendance',curMonth)).catch(()=>null),
         loadPrivateMap(),
       ])

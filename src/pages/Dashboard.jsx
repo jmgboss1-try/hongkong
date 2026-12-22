@@ -18,7 +18,7 @@ import ThemeDots from '../components/ThemeDots'
 import RewardPrompt from '../components/RewardPrompt'
 import { db } from '../firebase'
 import { doc, getDoc, getDocs, collection } from 'firebase/firestore'
-import { withSubMemos, loadSubs } from '../lib/attendance'
+import { withSubMemos, loadSubs, coversAbsence } from '../lib/attendance'
 import { bankSummary } from '../lib/bankRecon'
 import { ComposedChart, Bar, Line, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { loadPrivateMap } from '../lib/privateInfo'
@@ -149,7 +149,7 @@ export default function Dashboard() {
         getDoc(doc(db,'workhours',prevMonth)),
         getDoc(doc(db,'workextra',prevMonth)),
         getDoc(doc(db,'workmemos',prevMonth)),
-        loadSubs(),
+        loadSubs([curMonth, prevMonth]),
         loadPrivateMap(),
       ])
       setRevDoc(revSnap.exists() ? revSnap.data() : {})
@@ -223,7 +223,7 @@ export default function Dashboard() {
             }
             if(weekH>=15 && !Object.values(weekMemos).some(isAbsentMemo)){
               const absentDays=workDays.filter(d=>(weekAttendance[d]||0)===0)
-              const subCount=Object.values(weekMemos).filter(m=>m&&m.includes('대타')).length
+              const subCount=Object.values(weekMemos).filter(coversAbsence).length
               if(absentDays.length===0||subCount>=absentDays.length){
                 const holidayHours=emp.holidayBase==='actual'?weekH:avgHours*workDays.length
                 totalWeeklyHoliday+=Math.round((Math.min(holidayHours,40)/40)*8*wage)
