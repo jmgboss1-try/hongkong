@@ -41,19 +41,19 @@ jobs:
       # 애플 개발자 등록이 없어서 임시 서명만 한다(처음 열 때 '그래도 열기'가 필요)
       - run: npx electron-packager . hongban-view --platform=darwin --arch=arm64 --out=out --overwrite
       - run: codesign --force --deep --sign - out/hongban-view-darwin-arm64/hongban-view.app
-      - run: ditto -c -k --keepParent out/hongban-view-darwin-arm64/hongban-view.app hongban-view-mac-arm64.zip
+      - run: ditto -c -k --keepParent out/hongban-view-darwin-arm64/hongban-view.app out/hongban-view-mac-arm64.zip
       - run: npx electron-packager . hongban-view --platform=darwin --arch=x64 --out=out --overwrite
       - run: codesign --force --deep --sign - out/hongban-view-darwin-x64/hongban-view.app
-      - run: ditto -c -k --keepParent out/hongban-view-darwin-x64/hongban-view.app hongban-view-mac-x64.zip
+      - run: ditto -c -k --keepParent out/hongban-view-darwin-x64/hongban-view.app out/hongban-view-mac-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: hongban-view-mac-apple
-          path: desktop/hongban-view-mac-arm64.zip
+          path: desktop/out/hongban-view-mac-arm64.zip
           if-no-files-found: error
           retention-days: 90
       - uses: actions/upload-artifact@v4
         with:
           name: hongban-view-mac-intel
-          path: desktop/hongban-view-mac-x64.zip
+          path: desktop/out/hongban-view-mac-x64.zip
           if-no-files-found: error
           retention-days: 90
