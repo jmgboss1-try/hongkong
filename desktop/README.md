@@ -4,7 +4,7 @@
 
 ## 받기
 GitHub 저장소 → Actions → `desktop` → 가장 위의 성공한 실행 → 아래 Artifacts
-- 매장 포스(윈도우): `hongban-view-windows`
+- 매장 포스(윈도우): `hongban-view-windows-64bit` (실행이 안 되면 `hongban-view-windows-32bit`)
 - 맥북(M1 이후): `hongban-view-mac-apple`
 - 맥북(인텔): `hongban-view-mac-intel`
 

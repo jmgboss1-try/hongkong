@@ -17,27 +17,43 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci
       - run: npm run pack:win
+      - run: npm run pack:win32
       - uses: actions/upload-artifact@v4
         with:
-          name: hongban-view-windows
+          name: hongban-view-windows-64bit
+          path: desktop/out/hongban-view-win32-x64
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hongban-view-windows-32bit
           path: desktop/out/hongban-view-win32-ia32
+          if-no-files-found: error
           retention-days: 90
   mac:
     runs-on: macos-latest
     defaults: { run: { working-directory: desktop } }
-    strategy:
-      matrix: { arch: [arm64, x64] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx electron-packager . hongban-view --platform=darwin --arch=${{ matrix.arch }} --out=out --overwrite
       # 애플 개발자 등록이 없어서 임시 서명만 한다(처음 열 때 '그래도 열기'가 필요)
-      - run: codesign --force --deep --sign - out/hongban-view-darwin-${{ matrix.arch }}/hongban-view.app
-      - run: ditto -c -k --keepParent out/hongban-view-darwin-${{ matrix.arch }}/hongban-view.app hongban-view-mac-${{ matrix.arch }}.zip
+      - run: npx electron-packager . hongban-view --platform=darwin --arch=arm64 --out=out --overwrite
+      - run: codesign --force --deep --sign - out/hongban-view-darwin-arm64/hongban-view.app
+      - run: ditto -c -k --keepParent out/hongban-view-darwin-arm64/hongban-view.app hongban-view-mac-arm64.zip
+      - run: npx electron-packager . hongban-view --platform=darwin --arch=x64 --out=out --overwrite
+      - run: codesign --force --deep --sign - out/hongban-view-darwin-x64/hongban-view.app
+      - run: ditto -c -k --keepParent out/hongban-view-darwin-x64/hongban-view.app hongban-view-mac-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: hongban-view-mac-${{ matrix.arch == 'arm64' && 'apple' || 'intel' }}
-          path: desktop/hongban-view-mac-${{ matrix.arch }}.zip
+          name: hongban-view-mac-apple
+          path: desktop/hongban-view-mac-arm64.zip
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hongban-view-mac-intel
+          path: desktop/hongban-view-mac-x64.zip
+          if-no-files-found: error
           retention-days: 90

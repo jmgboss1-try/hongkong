@@ -41,7 +41,7 @@ Changes pushed only to a feature branch are **not** visible to the owner on the 
 
 ## 데스크톱 프로그램 (`desktop/`)
 
-'홍반 모아보기': an Electron app (Windows POS is 1024×768 Windows 10, built ia32; macOS arm64/x64) with tabs 매장관리 (loads the production web app) · 배민 · 쿠팡이츠 · 요기요 · 땡겨요 · 푸디스트 (address not yet known) as `WebContentsView`s, one `persist:<id>` session per site, split view, zoom, editable URLs. No auto login, clicking, crawling or storing credentials or customer data; delivery order programs are untouched. Built by `.github/workflows/desktop.yml` (artifacts). iPhone is not covered. Phase 2 (sales/손실보상/푸디스트 prices/review drafts) is asked about one at a time after the owner has used phase 1.
+'홍반 모아보기': an Electron app (Windows POS is 1024×768 Windows 10, built x64, plus ia32 pinned to Electron 43, the last with 32-bit Windows; macOS arm64/x64) with tabs 매장관리 (loads the production web app) · 배민 · 쿠팡이츠 · 요기요 · 땡겨요 · 푸디스트 (address not yet known) as `WebContentsView`s, one `persist:<id>` session per site, split view, zoom, editable URLs. No auto login, clicking, crawling or storing credentials or customer data; delivery order programs are untouched. Built by `.github/workflows/desktop.yml` (artifacts). iPhone is not covered. Phase 2 (sales/손실보상/푸디스트 prices/review drafts) is asked about one at a time after the owner has used phase 1.
 
 ## Architecture
 
