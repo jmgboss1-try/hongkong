@@ -30,6 +30,7 @@ import { Layout as DialogLayout, LayoutContent } from '@astryxdesign/core/Layout
 import { AstryxPage, PageHeader, MonthNav, LedgerCard, Ledger, LedgerRow } from '../astryx/AstryxPage'
 import { pageScrollTo } from '../lib/pageScroll'
 import OrderReminder from '../components/OrderReminder'
+import { commitChecks } from '../lib/orderList'
 
 const pad = n => String(n).padStart(2, '0')
 const DAYS_KR = ['일','월','화','수','목','금','토']
@@ -45,6 +46,7 @@ const mdLabel = d => `${+d.slice(5,7)}/${+d.slice(8)}`
 const dayLabel = d => `${+d.slice(5,7)}월 ${+d.slice(8)}일 (${DAYS_KR[new Date(+d.slice(0,4), +d.slice(5,7) - 1, +d.slice(8,10)).getDay()]})`
 const dayBefore = d => { const x = new Date(+d.slice(0,4), +d.slice(5,7) - 1, +d.slice(8,10) - 1); return `${x.getFullYear()}-${pad(x.getMonth()+1)}-${pad(x.getDate())}` }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+const CART_KEY = 'vegCart', CART_VEG_KEY = 'vegCartVeg'
 const numOf = v => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
 const fmtQty = n => (Math.round(n * 100) / 100).toLocaleString('ko-KR')
 const moneyShow = v => v === '' || v == null ? '' : (+v).toLocaleString('ko-KR')
@@ -131,6 +133,13 @@ export default function ConsumptionAnalysis() {
   const [chartSel, setChartSel] = useState({ itemId: '', kindId: '' })
   const [openItems, setOpenItems] = useState({}) // 품목별 가격: 펼친 품목
   const [jTab, setJTab] = useState('buy')         // 날짜별 기록 탭: 'buy' 산 것 / 'price' 시세
+  // 발주 목록 (저장 전): 입고 적기에서 담은 것 [{id, date, itemId, kindId, prices, buys}] + 발주 때 챙길 야채에서 체크한 것 {date, items:[{id,name}]}
+  // 한꺼번에 저장을 눌러야 기록되고, 저장 전엔 이 기기에만 남는다 (발주를 통째로 취소하면 비우면 끝)
+  const [cart, setCart] = useState(() => { try { return JSON.parse(localStorage.getItem(CART_KEY)) || [] } catch { return [] } })
+  const [cartVeg, setCartVeg] = useState(() => { try { const v = JSON.parse(localStorage.getItem(CART_VEG_KEY)); return v?.date === todayStr() ? v.items : [] } catch { return [] } })
+  const [remKey, setRemKey] = useState(0)
+  useEffect(() => { localStorage.setItem(CART_KEY, JSON.stringify(cart)) }, [cart])
+  useEffect(() => { localStorage.setItem(CART_VEG_KEY, JSON.stringify({ date: todayStr(), items: cartVeg })) }, [cartVeg])
 
   const monthOpts = (() => { const out = [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 23); for (let i = 0; i < 25; i++) { out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}`); d.setMonth(d.getMonth() + 1) } return out })()
 
@@ -275,7 +284,8 @@ export default function ConsumptionAnalysis() {
   const patchForm = patch => setForm(f => ({ ...f, ...patch }))
   const resetForm = () => setForm(f => ({ ...f, vals: {} }))
 
-  async function saveDay() {
+  // 입고 적기 → 발주 목록에 담기 (아직 저장 안 함). 같은 날·같은 품목·분류를 다시 담으면 새 것으로 바꿈
+  function addToCart() {
     if (!fItem || !fKind) return alert('품목을 골라 주세요')
     if (!form.date) return alert('날짜를 넣어 주세요')
     const prices = [], newBuys = []
@@ -293,17 +303,36 @@ export default function ConsumptionAnalysis() {
     }
     if (!prices.length && !newBuys.length) return alert('바뀐 시세나 산 개수가 없어요. 가격을 고치거나 산 개수를 넣어 주세요.')
     if (form.date > maxDateStr()) return alert(`입고일은 ${MAX_AHEAD}일 뒤까지만 적을 수 있어요`)
+    const entry = { id: newId(), date: form.date, itemId: fItem.id, kindId: fKind.id, prices, buys: newBuys }
+    setCart(c => [...c.filter(e => !(e.date === entry.date && e.itemId === entry.itemId && e.kindId === entry.kindId)), entry])
+    resetForm()
+  }
+  const removeFromCart = id => setCart(c => c.filter(e => e.id !== id))
+  const toggleCartVeg = (item, on) => setCartVeg(v => on ? [...v.filter(x => x.id !== item.id), item] : v.filter(x => x.id !== item.id))
+  function clearCart() {
+    if (!window.confirm('발주 목록을 모두 비울까요? 저장하지 않은 내용은 사라져요.')) return
+    setCart([]); setCartVeg([])
+  }
+  // 한꺼번에 저장: 날짜마다 시세 기록, 달마다 산 것, 그리고 챙길 야채 체크
+  async function saveCart() {
+    if (!cart.length && !cartVeg.length) return
+    if (cart.some(e => e.date > maxDateStr())) return alert(`입고일은 ${MAX_AHEAD}일 뒤까지만 적을 수 있어요`)
     setBusy(true)
     try {
-      if (prices.length) await writeLogs(form.date, prices)
-      if (newBuys.length) {
-        const ym = form.date.slice(0, 7)
-        const next = await rewrite(ym, 'buys', cur => [...cur, ...newBuys])
-        if (ym === month) setBuys(next)
-        else alert(`${mLabel(ym)} 기록으로 저장했어요`)
+      const byDate = {}
+      for (const e of cart) (byDate[e.date] ||= []).push(...e.prices)
+      for (const [date, prices] of Object.entries(byDate)) if (prices.length) await writeLogs(date, prices)
+      const byYm = {}
+      for (const e of cart) if (e.buys.length) (byYm[e.date.slice(0, 7)] ||= []).push(...e.buys)
+      const other = []
+      for (const [ym, nb] of Object.entries(byYm)) {
+        const next = await rewrite(ym, 'buys', cur => [...cur, ...nb])
+        if (ym === month) setBuys(next); else other.push(mLabel(ym))
       }
-      resetForm()
-    } catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+      if (cartVeg.length) { await commitChecks(cartVeg.map(x => x.id)); setRemKey(k => k + 1) }
+      setCart([]); setCartVeg([])
+      if (other.length) alert(`${other.join(', ')} 기록으로 저장했어요`)
+    } catch (e) { console.error(e); alert('저장하지 못했어요. 목록은 그대로 있으니 다시 눌러 주세요.') }
     setBusy(false)
   }
   // 날짜별 기록에서 구매 하나 고치기 (날짜·개수·양·금액)
@@ -575,7 +604,7 @@ export default function ConsumptionAnalysis() {
         )}
       </LedgerCard>
 
-      <OrderReminder/>
+      <OrderReminder key={remKey} pending={cartVeg} onPending={toggleCartVeg}/>
 
       <LedgerCard title="입고 적기 (입고일 기준)">
         {items.length === 0 ? <Text color="secondary">먼저 아래 '품목별 가격'에서 품목을 추가해 주세요.</Text> : (
@@ -586,7 +615,7 @@ export default function ConsumptionAnalysis() {
                 <Selector label="품목" value={form.itemId} onChange={v => patchForm({ itemId: v, kindId: itemOf(v)?.kinds[0]?.id || '', vals: {} })} options={items.map(i => ({ value: i.id, label: i.name }))}/>
                 {fItem?.kinds.length > 1 && <Selector label="분류" value={fKind?.id || ''} onChange={v => patchForm({ kindId: v, vals: {} })} options={kindOpts(fItem)}/>}
               </HStack>
-              <Text type="supporting" color="secondary">날짜는 주문한 날이 아니라 물건이 들어온 입고일로 적어요. 가격은 직전 시세가 미리 들어가 있어요. 바뀐 것만 고치고, 산 곳에 개수를 넣은 뒤 저장하면 시세와 산 것이 같이 남아요.</Text>
+              <Text type="supporting" color="secondary">날짜는 주문한 날이 아니라 물건이 들어온 입고일로 적어요. 가격은 직전 시세가 미리 들어가 있어요. 바뀐 것만 고치고, 산 곳에 개수를 넣은 뒤 '발주 목록에 담기'를 누르세요. 아래 발주 목록에서 '한꺼번에 저장'을 눌러야 시세와 산 것이 기록돼요.</Text>
               {fSources.map((x, xi) => {
                 const u = rowUnit(x), prevU = unitOf(x.prev), count = numOf(rv(x, 'count'))
                 const unitName = x.pack || '포장'
@@ -599,10 +628,10 @@ export default function ConsumptionAnalysis() {
                       {x.dayLog && <Badge variant="neutral" label="이 날 시세 적음"/>}
                     </HStack>
                     <HStack gap={2} wrap="wrap" vAlign="end">
-                      <TextInput label={`${unitName} 가격`} inputMode="numeric" width={130} placeholder={isHq(x.src) ? '본사에 없으면 비워 두기' : ''} value={moneyShow(moneyIn(rv(x, 'price')))} onChange={v => setRV(x.src, { price: moneyIn(v) })} onEnter={saveDay}/>
+                      <TextInput label={`${unitName} 가격`} inputMode="numeric" width={130} placeholder={isHq(x.src) ? '본사에 없으면 비워 두기' : ''} value={moneyShow(moneyIn(rv(x, 'price')))} onChange={v => setRV(x.src, { price: moneyIn(v) })} onEnter={addToCart}/>
                       <TextInput label={`${unitName}당 ${fItem.unit}`} inputMode="decimal" width={90} value={rv(x, 'qty')} onChange={v => setRV(x.src, { qty: qtyIn(v) })}/>
-                      <TextInput label="산 개수" inputMode="decimal" width={80} value={rv(x, 'count')} onChange={v => setRV(x.src, { count: qtyIn(v) })} onEnter={saveDay}/>
-                      {count > 0 && <TextInput label="낸 금액" inputMode="numeric" width={120} value={moneyShow(moneyIn(rv(x, 'amount')))} onChange={v => setRV(x.src, { amount: moneyIn(v) })} onEnter={saveDay}/>}
+                      <TextInput label="산 개수" inputMode="decimal" width={80} value={rv(x, 'count')} onChange={v => setRV(x.src, { count: qtyIn(v) })} onEnter={addToCart}/>
+                      {count > 0 && <TextInput label="낸 금액" inputMode="numeric" width={120} value={moneyShow(moneyIn(rv(x, 'amount')))} onChange={v => setRV(x.src, { amount: moneyIn(v) })} onEnter={addToCart}/>}
                     </HStack>
                     <Text type="supporting" color="secondary" hasTabularNumbers>
                       {numOf(x.prev?.price) > 0 ? `직전 ${won(x.prev.price)} / ${packLabel(x.prev, fItem.unit)}${x.prev.since ? ` (${mdLabel(x.prev.since)})` : ''}` : '직전 시세 없음'}
@@ -614,13 +643,63 @@ export default function ConsumptionAnalysis() {
                 )
               })}
               <HStack gap={2}>
-                <Button variant="primary" label="저장" isDisabled={busy} onClick={saveDay}/>
+                <Button variant="primary" label="발주 목록에 담기" onClick={addToCart}/>
                 <Button variant="ghost" label="다시 쓰기" onClick={resetForm}/>
               </HStack>
             </VStack>
           </Card>
         )}
       </LedgerCard>
+
+      {(cart.length > 0 || cartVeg.length > 0) && (
+        <LedgerCard title="발주 목록 (아직 저장 안 됨)" right={<Badge variant="warning" label={`${cart.length + cartVeg.length}개`}/>}>
+          <Text type="supporting" color="secondary">'한꺼번에 저장'을 눌러야 기록돼요. 발주를 통째로 취소하면 '전부 비우기'만 누르면 돼요. 저장하기 전에는 이 기기에만 남아요.</Text>
+          <VStack gap={2}>
+            {[...cart].sort((a, b) => a.date.localeCompare(b.date)).map(e => {
+              const it = itemOf(e.itemId), k = kindOf(it, e.kindId)
+              const title = it ? `${it.name}${it.kinds.length > 1 && k ? ` ${kindLabel(k)}` : ''}` : '지운 품목'
+              const sum = e.buys.reduce((t, b) => t + b.amount, 0)
+              return (
+                <Card key={e.id} variant="muted">
+                  <HStack gap={2} hAlign="between" vAlign="start">
+                    <VStack gap={1}>
+                      <HStack gap={2} vAlign="center" wrap="wrap">
+                        <Text weight="bold">{title}</Text>
+                        <Badge variant="neutral" label={`${mdLabel(e.date)} 입고`}/>
+                      </HStack>
+                      {e.buys.map(b => (
+                        <Text key={b.id} type="supporting" hasTabularNumbers>{it ? srcName(it, b.src) : ''} · {fmtQty(b.packs)}{b.pack || '개'} ({fmtQty(b.qty)}{it?.unit || ''}) · {won(b.amount)}</Text>
+                      ))}
+                      {e.prices.filter(pr => !e.buys.some(b => b.src === pr.src)).map(pr => (
+                        <Text key={pr.src} type="supporting" color="secondary" hasTabularNumbers>시세만 · {it ? srcName(it, pr.src) : ''} {won(pr.price)} / {fmtQty(pr.qty)}{it?.unit || ''}</Text>
+                      ))}
+                    </VStack>
+                    <VStack gap={1} hAlign="end">
+                      {sum > 0 && <Text weight="semibold" hasTabularNumbers>{won(sum)}</Text>}
+                      <Button size="sm" variant="ghost" label="빼기" onClick={() => removeFromCart(e.id)}/>
+                    </VStack>
+                  </HStack>
+                </Card>
+              )
+            })}
+            {cartVeg.length > 0 && (
+              <Card variant="muted">
+                <VStack gap={1}>
+                  <Text weight="bold">따로 살 야채</Text>
+                  <HStack gap={2} wrap="wrap">
+                    {cartVeg.map(v => <Button key={v.id} size="sm" variant="ghost" label={`${v.name} 빼기`} onClick={() => toggleCartVeg(v, false)}/>)}
+                  </HStack>
+                </VStack>
+              </Card>
+            )}
+          </VStack>
+          {cart.some(e => e.buys.length) && <Text weight="bold" hasTabularNumbers>산 것 합계 {won(cart.reduce((t, e) => t + e.buys.reduce((u, b) => u + b.amount, 0), 0))}</Text>}
+          <HStack gap={2}>
+            <Button variant="primary" label="한꺼번에 저장" isDisabled={busy} onClick={saveCart}/>
+            <Button variant="ghost" label="전부 비우기" isDisabled={busy} onClick={clearCart}/>
+          </HStack>
+        </LedgerCard>
+      )}
 
       {items.length > 0 && (
         <LedgerCard title="시세 흐름">

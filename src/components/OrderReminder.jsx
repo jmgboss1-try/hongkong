@@ -2,8 +2,7 @@
 // 발주할 때 잊지 않도록 보여 주는 목록. 품목마다 오늘 '챙김' 또는 '오늘은 필요 없음'으로 표시하고, 다음 날 비워진다.
 // vegPrices/orderList = { list:[{id, name, note}], checked:{ 'YYYY-MM-DD': [id…] }, skipped:{ 'YYYY-MM-DD': [id…] } }  (오늘 것만 남김)
 import { useEffect, useState } from 'react'
-import { db } from '../firebase'
-import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { getDoc, setDoc } from 'firebase/firestore'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -13,18 +12,12 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { Divider } from '@astryxdesign/core/Divider'
 import { LedgerCard } from '../astryx/AstryxPage'
+import { REF, SEED, todayStr } from '../lib/orderList'
 
-const REF = doc(db, 'vegPrices', 'orderList')
-const SEED = [
-  { id: 'seed-saesong', name: '새송이버섯', note: '' },
-  { id: 'seed-buchu', name: '부추', note: '' },
-  { id: 'seed-sukju', name: '숙주', note: '' },
-]
-const pad = n => String(n).padStart(2, '0')
-const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
 const newId = () => `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
-export default function OrderReminder() {
+// pending/onPending: 체크하면 바로 저장하지 않고 야채 가격 화면의 발주 목록에 담음 (저장 전 [{id,name}])
+export default function OrderReminder({ pending = [], onPending }) {
   const [list, setList] = useState(null)       // null = 불러오는 중
   const [seeded, setSeeded] = useState(false)  // 아직 저장한 적 없는 처음 목록
   const [checked, setChecked] = useState([])
@@ -78,9 +71,16 @@ export default function OrderReminder() {
   const clearChecks = () => write(c => ({ ...c, checked: [], skipped: [] }))
 
   if (!list) return null
+  const isPending = id => !checked.includes(id) && pending.some(p => p.id === id)
   const done = list.filter(x => checked.includes(x.id)).length
   const off = list.filter(x => skipped.includes(x.id)).length
-  const left = list.filter(x => !checked.includes(x.id) && !skipped.includes(x.id))
+  const left = list.filter(x => !checked.includes(x.id) && !skipped.includes(x.id) && !isPending(x.id))
+  // 체크: 발주 목록에 담기 (저장은 발주 목록에서). 이미 저장된 체크를 풀 때만 바로 기록
+  const onCheck = (x, on) => {
+    if (checked.includes(x.id)) { if (!on) toggle(x.id, false); return }
+    if (onPending) onPending({ id: x.id, name: x.name }, on)
+    else toggle(x.id, on)
+  }
 
   return (
     <LedgerCard title="발주 때 챙길 야채" right={<>
@@ -90,7 +90,7 @@ export default function OrderReminder() {
       {!open ? (
         left.length > 0 && <Text color="secondary">{left.map(x => x.name).join(' · ')}</Text>
       ) : <>
-        <Text type="supporting" color="secondary">본사·푸디스트에 없어서 따로 사는 야채예요. 발주할 때 산 건 체크하고, 오늘 안 사도 되는 건 '오늘은 필요 없음'을 눌러 두면 남은 것만 보여요. 둘 다 오늘만 남고 내일은 다시 비워져요.</Text>
+        <Text type="supporting" color="secondary">본사·푸디스트에 없어서 따로 사는 야채예요. 발주할 건 체크하면 아래 발주 목록에 같이 담겨요 (거기서 한꺼번에 저장). 오늘 안 사도 되는 건 '오늘은 필요 없음'을 눌러 두면 남은 것만 보여요. 둘 다 오늘만 남고 내일은 다시 비워져요.</Text>
         {seeded && <Text type="supporting" color="secondary">처음 목록을 넣어 뒀어요. '목록 고치기'에서 더하거나 지울 수 있어요.</Text>}
         {list.length === 0 ? <Text color="secondary">목록이 비었어요. '목록 고치기'에서 품목을 더해 주세요.</Text> : (
           <VStack gap={2}>
@@ -101,8 +101,13 @@ export default function OrderReminder() {
                     <Text color="secondary">{x.name}</Text>
                     <Badge variant="neutral" label="오늘은 필요 없음"/>
                   </HStack>
-                ) : <CheckboxInput label={x.name} description={x.note || undefined} value={checked.includes(x.id)} onChange={v => toggle(x.id, v)}/>}
-                {!editing && !checked.includes(x.id) && (
+                ) : (
+                  <HStack gap={2} vAlign="center">
+                    <CheckboxInput label={x.name} description={x.note || undefined} value={checked.includes(x.id) || isPending(x.id)} onChange={v => onCheck(x, v)}/>
+                    {isPending(x.id) && <Badge variant="warning" label="목록에 담음"/>}
+                  </HStack>
+                )}
+                {!editing && !checked.includes(x.id) && !isPending(x.id) && (
                   <Button size="sm" variant="ghost" label={skipped.includes(x.id) ? '되돌리기' : '오늘은 필요 없음'} onClick={() => skip(x.id, !skipped.includes(x.id))}/>
                 )}
                 {editing && (
