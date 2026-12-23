@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# 윈도우 프로그램 빌드 결과
+desktop/out

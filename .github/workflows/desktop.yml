@@ -1,0 +1,43 @@
+# 홍반 모아보기(desktop/)의 윈도우·맥 설치 파일 만들기
+name: desktop
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run pack:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hongban-view-windows
+          path: desktop/out/hongban-view-win32-ia32
+          retention-days: 90
+  mac:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: desktop } }
+    strategy:
+      matrix: { arch: [arm64, x64] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx electron-packager . hongban-view --platform=darwin --arch=${{ matrix.arch }} --out=out --overwrite
+      # 애플 개발자 등록이 없어서 임시 서명만 한다(처음 열 때 '그래도 열기'가 필요)
+      - run: codesign --force --deep --sign - out/hongban-view-darwin-${{ matrix.arch }}/hongban-view.app
+      - run: ditto -c -k --keepParent out/hongban-view-darwin-${{ matrix.arch }}/hongban-view.app hongban-view-mac-${{ matrix.arch }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hongban-view-mac-${{ matrix.arch == 'arm64' && 'apple' || 'intel' }}
+          path: desktop/hongban-view-mac-${{ matrix.arch }}.zip
+          retention-days: 90

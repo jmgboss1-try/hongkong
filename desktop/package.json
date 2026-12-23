@@ -1,0 +1,16 @@
+{
+  "name": "hongban-view",
+  "productName": "hongban-view",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack:win": "electron-packager . hongban-view --platform=win32 --arch=ia32 --out=out --overwrite",
+    "pack:mac": "electron-packager . hongban-view --platform=darwin --arch=arm64,x64 --out=out --overwrite"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  }
+}
