@@ -562,7 +562,12 @@ export default function ConsumptionAnalysis() {
     const later = logs.some(l => l.itemId === r.item.id && isHq(l.src) && l.date > r.b.date)
     return later ? `${dayLabel(r.b.date)}까지 적힌 본사 가격이 없어요 (그 뒤에 적은 가격만 있어요)` : '이 품목에 본사 가격이 없어요'
   }
-  const editBuy = b => setBuyEdit({ id: b.id, date: b.date, itemId: b.itemId, src: b.src, packs: b.packs != null ? String(b.packs) : '', qty: String(b.qty), amount: String(b.amount) })
+  const editBuy = b => setBuyEdit({ id: b.id, date: b.date, itemId: b.itemId, src: b.src, packs: b.packs != null ? String(b.packs) : '', qty: String(b.qty), amount: String(b.amount),
+    perQty: numOf(b.packs) > 0 ? numOf(b.qty) / numOf(b.packs) : 0, perAmt: numOf(b.packs) > 0 ? numOf(b.amount) / numOf(b.packs) : 0 })
+  // 개수를 바꾸면 양·금액도 1포장 값 × 개수로 따라감. 양·금액을 직접 고치면 그 값이 새 1포장 기준
+  const editPacks = v => setBuyEdit(x => { const n = numOf(v); return { ...x, packs: v, ...(n > 0 && x.perQty > 0 ? { qty: String(Math.round(x.perQty * n * 100) / 100) } : {}), ...(n > 0 && x.perAmt > 0 ? { amount: String(Math.round(x.perAmt * n)) } : {}) } })
+  const editQty = v => setBuyEdit(x => ({ ...x, qty: v, ...(numOf(x.packs) > 0 && numOf(v) > 0 ? { perQty: numOf(v) / numOf(x.packs) } : {}) }))
+  const editAmount = v => setBuyEdit(x => ({ ...x, amount: v, ...(numOf(x.packs) > 0 && numOf(v) > 0 ? { perAmt: numOf(v) / numOf(x.packs) } : {}) }))
   const kindOpts = it => (it?.kinds || []).map(k => ({ value: k.id, label: kindLabel(k) }))
   const itemName = it => it?.name || '지운 품목'
   // 포장 표시: '박스(9kg)' / 포장 이름이 없으면 '9kg'
@@ -793,9 +798,9 @@ export default function ConsumptionAnalysis() {
                       </HStack>
                       <HStack gap={2} wrap="wrap" vAlign="end">
                         <DateInput label="입고일" value={buyEdit.date} onChange={v => setBuyEdit(x => ({ ...x, date: v || '' }))}/>
-                        {r.b.packs != null && <TextInput label={`${r.b.pack || '포장'} 개수`} inputMode="decimal" width={90} value={buyEdit.packs} onChange={v => setBuyEdit(x => ({ ...x, packs: qtyIn(v) }))}/>}
-                        <TextInput label={`산 양 (${r.item?.unit || ''})`} inputMode="decimal" width={100} value={buyEdit.qty} onChange={v => setBuyEdit(x => ({ ...x, qty: qtyIn(v) }))}/>
-                        <TextInput label="낸 금액" inputMode="numeric" width={120} value={moneyShow(buyEdit.amount)} onChange={v => setBuyEdit(x => ({ ...x, amount: moneyIn(v) }))}/>
+                        {r.b.packs != null && <TextInput label={`${r.b.pack || '포장'} 개수`} inputMode="decimal" width={90} value={buyEdit.packs} onChange={v => editPacks(qtyIn(v))}/>}
+                        <TextInput label={`산 양 (${r.item?.unit || ''})`} inputMode="decimal" width={100} value={buyEdit.qty} onChange={v => editQty(qtyIn(v))}/>
+                        <TextInput label="낸 금액" inputMode="numeric" width={120} value={moneyShow(buyEdit.amount)} onChange={v => editAmount(moneyIn(v))}/>
                         <Button size="sm" variant="primary" label="저장" isDisabled={busy} onClick={() => saveBuyEdit(r.b)}/>
                         <Button size="sm" variant="ghost" label="취소" onClick={() => setBuyEdit(null)}/>
                       </HStack>
