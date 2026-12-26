@@ -323,20 +323,20 @@ export default function Boost() {
       )}
 
       {tab === 'month' && isStore && (() => {
-        const sb = Object.entries(mdoc.board || {}).map(([uid, b]) => ({ uid, ...b })).filter(b => b.n > 0).sort((a, b) => b.wage - a.wage || b.n - a.n)
+        const sb = Object.entries(mdoc.board || {}).map(([uid, b]) => ({ uid, ...b })).filter(b => b.n > 0 && b.base != null).sort((a, b) => b.base - a.base || b.n - a.n)
         const at = mdoc.boardAt ? new Date(mdoc.boardAt) : null
         return (
-          <LedgerCard title={`${mLabel(month)} 부스트로 더 받은 사람`}>
+          <LedgerCard title={`${mLabel(month)} 부스트 받은 사람 (조건 시급)`}>
             {sb.length === 0 ? <Text color="secondary">{board.length ? '사장님이 확인하면 금액이 나와요.' : '이 달에 부스트를 받은 사람이 없어요.'}</Text> : <>
               <List hasDividers edge="flush">
                 {sb.map((b, i) => (
                   <ListItem key={b.uid}
                     label={<Text weight="semibold">{i + 1}. {nameOf(b.uid)}</Text>}
                     description={<Text type="supporting" color="secondary" hasTabularNumbers>{b.n}번 받음</Text>}
-                    endContent={<Text type="large" weight="bold" color="accent" hasTabularNumbers>+{won(b.wage)}</Text>}/>
+                    endContent={<Text type="large" weight="bold" color="accent" hasTabularNumbers>+{won(b.base)}</Text>}/>
                 ))}
               </List>
-              <Ledger rows={null} total={<LedgerRow label="모두 합쳐" value={sb.reduce((a, b) => a + b.wage, 0)} text={`+${won(sb.reduce((a, b) => a + b.wage, 0))}`} strong/>}/>
+              <Ledger rows={null} total={<LedgerRow label="모두 합쳐" value={sb.reduce((a, b) => a + b.base, 0)} text={`+${won(sb.reduce((a, b) => a + b.base, 0))}`} strong/>}/>
               {at && <Text type="supporting" color="secondary">{`${at.getMonth() + 1}월 ${at.getDate()}일 ${pad(at.getHours())}:${pad(at.getMinutes())} 기준이에요. 사장님이 부스트나 급여관리 화면을 열면 새로 계산돼요.`}</Text>}
             </>}
           </LedgerCard>
