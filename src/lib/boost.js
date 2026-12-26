@@ -103,13 +103,12 @@ export async function syncBoostMonth(ym, revenueDoc) {
   return days
 }
 // 매장 화면(포스)용 '누가 얼마 받았나' 요약: 매장계정은 시급을 못 읽어서 직접 계산 못 함 → 사장님 화면이 계산해서 boost/{ym}.board 에 저장
-//  board = {uid: {base, n}} (base = 조건 시급만. 총액은 시급을 거꾸로 셀 수 있어 안 씀), boardAt = 계산한 시각. 바뀐 게 있을 때만 씀
+//  board = {uid: {wage, n}}, boardAt = 계산한 시각. 바뀐 게 있을 때만 씀
 export async function saveBoostBoard(ym, byUid, prev) {
   const board = {}
-  for (const [uid, u] of Object.entries(byUid || {})) if (u.items?.length) board[uid] = { base: Math.round(u.base || 0), n: u.items.length }
+  for (const [uid, u] of Object.entries(byUid || {})) if (u.items?.length || u.adj) board[uid] = { wage: Math.round(u.wage || 0), n: u.items.length }
   if (JSON.stringify(sortKeys(board)) === JSON.stringify(sortKeys(prev || {}))) return false
-  // merge: true 는 board 안쪽까지 합쳐 예전 값이 남으므로 mergeFields 로 통째로 바꿈
-  await setDoc(doc(db, 'boost', ym), { board, boardAt: new Date().toISOString() }, { mergeFields: ['board', 'boardAt'] })
+  await setDoc(doc(db, 'boost', ym), { board, boardAt: new Date().toISOString() }, { merge: true })
   return true
 }
 export const saveBoostBoardQuiet = (ym, byUid, prev) => saveBoostBoard(ym, byUid, prev).catch(e => console.warn('부스트 요약(매장용)을 못 썼어요', e))
