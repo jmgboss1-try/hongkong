@@ -17,6 +17,7 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { AstryxPage, Legacy, PageHeader, LedgerCard } from '../astryx/AstryxPage'
 import { prevYmOf, monthNum, rewardResults } from '../lib/rewards'
 import { db } from '../firebase'
+import { updateHolidays } from '../lib/attendance'
 import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, deleteField } from 'firebase/firestore'
 import { PhotoField, PhotoViewer } from '../astryx/PhotoField'
 import { PhotoThumbs } from '../astryx/PhotoField'
@@ -422,9 +423,8 @@ export default function Checklist() {
 
 
   // ── 임시휴무 관리 ──
-  async function saveHolidays(list) {
-    await setDoc(doc(db,'checklist','holidays'), { list })
-    setHolidays(list)
+  async function saveHolidays(change) {
+    setHolidays(await updateHolidays(change))
   }
   async function addHoliday() {
     if(!newHoliday.startDate || !newHoliday.endDate) return
@@ -435,13 +435,13 @@ export default function Checklist() {
       startDate:newHoliday.startDate, endDate:newHoliday.endDate,
       reason: newHoliday.reason.trim() || '임시휴무',
     }
-    await saveHolidays([...holidays, item])
+    await saveHolidays(list => [...list, item])
     setNewHoliday({ startDate: todayStr(), endDate: todayStr(), reason:'' })
     setSaving(false)
   }
   async function deleteHoliday(id) {
     if(!window.confirm('이 임시휴무 등록을 삭제하시겠습니까?')) return
-    await saveHolidays(holidays.filter(h=>h.id!==id))
+    await saveHolidays(list => list.filter(h=>h.id!==id))
   }
 
   // 매일 항목: 오전/오후 카운트

@@ -18,7 +18,7 @@ import { AstryxPage, Legacy, PageHeader, LedgerCard, Ledger, LedgerRow } from '.
 import { db } from '../firebase'
 import { doc, getDoc, setDoc, collection, getDocs, deleteField } from 'firebase/firestore'
 import AttendancePanel from '../components/AttendancePanel'
-import { withSubMemos, loadSubs, coversAbsence, dayStatus, hm, toDate } from '../lib/attendance'
+import { withSubMemos, loadSubs, coversAbsence, loadHolidays, closedInWeek, dayStatus, hm, toDate } from '../lib/attendance'
 import { loadPrivateMap } from '../lib/privateInfo'
 
 const pad = n => String(n).padStart(2,'0')
@@ -88,7 +88,7 @@ const DAYS_KR = ['일','월','화','수','목','금','토']
 
 // 결석사유에 '결근'이라고 적은 날이 있는 주는 대타가 있어도 주휴 없음 ('결근 아님'은 제외)
 const isAbsentMemo = m => typeof m === 'string' && m.includes('결근') && !m.replace(/\s/g,'').includes('결근아님')
-function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos) {
+function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos, closed) {
   // 그 주 실제 근무시간이 15시간 미만이면 미지급 (매주 독립 판단)
   if(weekHours < 15) return 0
   if(Object.values(weekMemos).some(isAbsentMemo)) return 0
@@ -96,7 +96,7 @@ function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos)
   // 소정근로일 중 결근일 계산
   const absentDays = workDays.filter(dow => {
     const h = weekAttendance[dow] || 0
-    return h === 0
+    return h === 0 && !closed.dows.has(dow)  // 임시휴무는 빠진 날 아님
   })
 
   if(absentDays.length === 0) {
@@ -106,7 +106,7 @@ function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos)
   }
 
   // 결근이 있는 경우 → 대타로 메꿨는지 확인
-  const subCount = Object.values(weekMemos).filter(coversAbsence).length
+  const subCount = Object.entries(weekMemos).filter(([k, m]) => !closed.keys.has(k) && coversAbsence(m)).length
 
   if(subCount >= absentDays.length) {
     return Math.round((Math.min(weekHours, 40) / 40) * 8 * wage)
@@ -127,6 +127,7 @@ export default function WorkManage() {
   const [prevWorkHours, setPrevWorkHours] = useState({})
   const [prevWorkExtra, setPrevWorkExtra] = useState({})
   const [prevMemos, setPrevMemos] = useState({})
+  const [holidays, setHolidays] = useState([])   // 임시휴무 (주휴에서 빠진 날로 안 봄)
   const [subs, setSubs] = useState([])   // 대타 게시판 (확정된 날은 주휴 계산에서 대타로 인정)
   const [att, setAtt] = useState({})     // NFC 출퇴근 attendance/{달}
   const [loading, setLoading] = useState(true)
@@ -145,7 +146,7 @@ export default function WorkManage() {
       const [cy,cm] = curMonth.split('-').map(Number)
       const prevMonth = cm===1 ? `${cy-1}-12` : `${cy}-${pad(cm-1)}`
       const data = s => s?.exists() ? s.data() : {}
-      const [usersSnap, sevSnap, whSnap, exSnap, memoSnap, prevWhSnap, prevExSnap, prevMemoSnap, subList, attSnap, privMap] = await Promise.all([
+      const [usersSnap, sevSnap, whSnap, exSnap, memoSnap, prevWhSnap, prevExSnap, prevMemoSnap, subList, attSnap, privMap, holList] = await Promise.all([
         getDocs(collection(db,'users')),
         getDoc(doc(db,'severance',curMonth)),
         getDoc(doc(db,'workhours',curMonth)),
@@ -157,6 +158,7 @@ export default function WorkManage() {
         loadSubs([curMonth, prevMonth]),
         getDoc(doc(db,'attendance',curMonth)).catch(()=>null),
         loadPrivateMap(),
+        loadHolidays(),
       ])
       const finalEmps = []
       const nameData = {}
@@ -185,6 +187,7 @@ export default function WorkManage() {
       setPrevWorkExtra(data(prevExSnap))
       setPrevMemos(data(prevMemoSnap))
       setSubs(subList)
+      setHolidays(holList)
       setAtt(data(attSnap))
     } catch(e) { console.error(e) }
     setLoading(false)
@@ -292,7 +295,7 @@ function getEmpStats(emp) {
           }
         }
 
-        weeklyHoliday = calcWeeklyHoliday(weekH, wage, workDays, weekAttendance, weekMemos)
+        weeklyHoliday = calcWeeklyHoliday(weekH, wage, workDays, weekAttendance, weekMemos, closedInWeek(holidays, curMonth, d))
         totalWeeklyHoliday += weeklyHoliday
       }
 

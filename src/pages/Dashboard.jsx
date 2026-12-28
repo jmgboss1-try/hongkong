@@ -18,7 +18,7 @@ import ThemeDots from '../components/ThemeDots'
 import RewardPrompt from '../components/RewardPrompt'
 import { db } from '../firebase'
 import { doc, getDoc, getDocs, collection } from 'firebase/firestore'
-import { withSubMemos, loadSubs, coversAbsence } from '../lib/attendance'
+import { withSubMemos, loadSubs, coversAbsence, loadHolidays, closedInWeek } from '../lib/attendance'
 import { bankSummary } from '../lib/bankRecon'
 import { ComposedChart, Bar, Line, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { loadPrivateMap } from '../lib/privateInfo'
@@ -139,7 +139,7 @@ export default function Dashboard() {
       // 매출·지출·직원·근무시간·대타를 한 번에 같이 불러옴 (하나씩 기다리면 몇 초씩 걸림)
       const [cy2,cm2]=curMonth.split('-').map(Number)
       const prevMonth=cm2===1?`${cy2-1}-12`:`${cy2}-${pad(cm2-1)}`
-      const [revSnap,,usersSnap,whSnap,exSnap,memoSnap,prevWhSnap,prevExSnap,prevMemoSnap,subs, privMap] = await Promise.all([
+      const [revSnap,,usersSnap,whSnap,exSnap,memoSnap,prevWhSnap,prevExSnap,prevMemoSnap,subs, privMap, holidays] = await Promise.all([
         getDoc(doc(db,'revenue',curMonth)),
         loadExpenses(),
         getDocs(collection(db,'users')),
@@ -151,6 +151,7 @@ export default function Dashboard() {
         getDoc(doc(db,'workmemos',prevMonth)),
         loadSubs([curMonth, prevMonth]),
         loadPrivateMap(),
+        loadHolidays(),
       ])
       setRevDoc(revSnap.exists() ? revSnap.data() : {})
       if(revSnap.exists()) {
@@ -222,8 +223,9 @@ export default function Dashboard() {
               }
             }
             if(weekH>=15 && !Object.values(weekMemos).some(isAbsentMemo)){
-              const absentDays=workDays.filter(d=>(weekAttendance[d]||0)===0)
-              const subCount=Object.values(weekMemos).filter(coversAbsence).length
+              const closed=closedInWeek(holidays,curMonth,d)  // 임시휴무는 빠진 날 아님
+              const absentDays=workDays.filter(w=>(weekAttendance[w]||0)===0 && !closed.dows.has(w))
+              const subCount=Object.entries(weekMemos).filter(([k,m])=>!closed.keys.has(k)&&coversAbsence(m)).length
               if(absentDays.length===0||subCount>=absentDays.length){
                 const holidayHours=emp.holidayBase==='actual'?weekH:avgHours*workDays.length
                 totalWeeklyHoliday+=Math.round((Math.min(holidayHours,40)/40)*8*wage)

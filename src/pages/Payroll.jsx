@@ -14,7 +14,7 @@ import { AstryxPage, Legacy, PageHeader, LedgerCard, Ledger, LedgerRow } from '.
 import CountUp from '../components/CountUp'
 import { db } from '../firebase'
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore'
-import { withSubMemos, loadSubs, coversAbsence } from '../lib/attendance'
+import { withSubMemos, loadSubs, coversAbsence, loadHolidays, closedInWeek } from '../lib/attendance'
 import { loadPrivateMap, syncPayslipsQuiet } from '../lib/privateInfo'
 import { Statement, STATEMENT_PRINT_CSS } from '../components/WageStatements'
 import { useAuth } from '../AuthContext'
@@ -51,17 +51,17 @@ function getScheduleForMonth(emp, month) {
 
 // 결석사유에 '결근'이라고 적은 날이 있는 주는 대타가 있어도 주휴 없음 ('결근 아님'은 제외)
 const isAbsentMemo = m => typeof m === 'string' && m.includes('결근') && !m.replace(/\s/g,'').includes('결근아님')
-function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos, holidayHours) {
+function calcWeeklyHoliday(weekHours, wage, workDays, weekAttendance, weekMemos, holidayHours, closed) {
   if(weekHours < 15) return 0
   if(Object.values(weekMemos).some(isAbsentMemo)) return 0
-  const absentDays = workDays.filter(dow => (weekAttendance[dow]||0) === 0)
+  const absentDays = workDays.filter(dow => (weekAttendance[dow]||0) === 0 && !closed.dows.has(dow))  // 임시휴무는 빠진 날 아님
   if(absentDays.length === 0) return Math.round((Math.min(holidayHours,40)/40)*8*wage)
-  const subCount = Object.values(weekMemos).filter(coversAbsence).length
+  const subCount = Object.entries(weekMemos).filter(([k, m]) => !closed.keys.has(k) && coversAbsence(m)).length
   if(subCount >= absentDays.length) return Math.round((Math.min(holidayHours,40)/40)*8*wage)
   return 0
 }
 
-function computeSalary(emp, wh, ex, empMemos, prevWh, prevEx, prevEmpMemos, curMonth) {
+function computeSalary(emp, wh, ex, empMemos, prevWh, prevEx, prevEmpMemos, curMonth, holidays) {
   // 고정급 직원 처리
   if (emp.payType === 'fixed') {
     const totalPay = emp.fixedSalary || 0
@@ -108,7 +108,7 @@ function computeSalary(emp, wh, ex, empMemos, prevWh, prevEx, prevEmpMemos, curM
         }
       }
       const holidayHours = holidayBase==='actual' ? weekH : avgHours * workDays.length
-      const hol = calcWeeklyHoliday(weekH, wage, workDays, weekAttendance, weekMemos, holidayHours)
+      const hol = calcWeeklyHoliday(weekH, wage, workDays, weekAttendance, weekMemos, holidayHours, closedInWeek(holidays, curMonth, d))
       totalWeeklyHoliday += hol
       weeks.push({ end: d, base: holidayHours, pay: hol, uncapped: hol > 0 ? Math.round((holidayHours/40)*8*wage) : 0 })
     }
@@ -455,6 +455,7 @@ export default function Payroll() {
   const [prevWorkHours, setPrevWorkHours] = useState({})
   const [prevWorkExtra, setPrevWorkExtra] = useState({})
   const [prevMemos, setPrevMemos]         = useState({})
+  const [holidays, setHolidays]           = useState([])   // 임시휴무 (주휴에서 빠진 날로 안 봄)
   const [payroll, setPayroll]             = useState({})
   const [ssnMap, setSsnMap]               = useState({}) // uid → ssn
   const [loading, setLoading]             = useState(true)
@@ -492,7 +493,7 @@ export default function Payroll() {
       const [cy,cm] = curMonth.split('-').map(Number)
       const prev = cm===1?`${cy-1}-12`:`${cy}-${pad(cm-1)}`
       // 한 번에 같이 받기 (예전엔 직원 목록 → 이번 달 자료 → 대타 순서로 세 번 기다렸음)
-      const [usersSnap,wh,ex,me,pwh,pex,pme,pr,ownerSnap,sevSnap,advSnap,bonusSnap,subs, privMap] = await Promise.all([
+      const [usersSnap,wh,ex,me,pwh,pex,pme,pr,ownerSnap,sevSnap,advSnap,bonusSnap,subs, privMap, holList] = await Promise.all([
         getDocs(collection(db,'users')),
         getDoc(doc(db,'workhours',curMonth)),
         getDoc(doc(db,'workextra',curMonth)),
@@ -507,6 +508,7 @@ export default function Payroll() {
         getDoc(doc(db,'bonuses', curMonth)),
         loadSubs([curMonth, prev]),
         loadPrivateMap(),
+        loadHolidays(),
       ])
       const emps = []
       const ssnData = {}
@@ -540,6 +542,7 @@ if(!isActive && !isRetired) return
       setPrevWorkHours(pwh.exists()?pwh.data():{})
       setPrevWorkExtra(pex.exists()?pex.data():{})
       setPrevMemos(withSubMemos(pme.exists()?pme.data():{}, subs, prev))
+      setHolidays(holList)
       setPayroll(pr.exists()?pr.data():{})
       // 이번 달 설정이 없으면 가장 최근 이전 달 설정을 이어서 사용
       const ownerDoc = ownerSnap.docs.filter(d=>d.id<=curMonth).sort((a,b)=>a.id<b.id?1:-1)[0]
@@ -568,7 +571,7 @@ if(!isActive && !isRetired) return
       emp,
       workHours[emp.uid]||{}, workExtra[emp.uid]||{}, memos[emp.uid]||{},
       prevWorkHours[emp.uid]||{}, prevWorkExtra[emp.uid]||{}, prevMemos[emp.uid]||{},
-      curMonth
+      curMonth, holidays
     )
   }
 

@@ -198,6 +198,28 @@ export async function loadMonthContext(ym) {
   return { att: att || {}, cfg, holidays: hol?.list || [], subs: subs?.list || [], plan, since: cfg?.since || DEFAULT_SINCE }
 }
 
+// ── 임시휴무 (checklist/holidays = {list:[{id,startDate,endDate,reason}]}) ──
+export const inHoliday = (holidays, ds) => (holidays||[]).some(h => h.startDate <= ds && ds <= h.endDate)
+export const loadHolidays = () => getDoc(doc(db,'checklist','holidays')).then(s => s.exists() ? (s.data().list||[]) : []).catch(() => [])
+// 다른 화면에서 고친 목록을 덮어쓰지 않게 다시 읽고 고쳐 씀
+export async function updateHolidays(change) {
+  const ref = doc(db,'checklist','holidays'), snap = await getDoc(ref)
+  const list = change(snap.exists() ? (snap.data().list||[]) : [])
+  await setDoc(ref, { list })
+  return list
+}
+// 주휴 계산: ym의 sunday일에 끝나는 주(월~토) 중 임시휴무인 날. 가게가 쉰 날은 빠진 날로 안 봄
+//  dows = 그 요일들, keys = 그날 비고의 키 (지난달이면 'prev_DD') — 쉰 날의 비고로 다른 결근을 메꾸지 않게
+export function closedInWeek(holidays, ym, sunday) {
+  const [y, m] = ym.split('-').map(Number), dows = new Set(), keys = new Set()
+  for (let wd = 1; wd <= 6; wd++) {
+    const d = new Date(y, m-1, sunday - wd), dd = pad(d.getDate())
+    if (!inHoliday(holidays, `${d.getFullYear()}-${pad(d.getMonth()+1)}-${dd}`)) continue
+    dows.add(d.getDay()); keys.add(sunday - wd >= 1 ? dd : `prev_${dd}`)
+  }
+  return { dows, keys }
+}
+
 // ── 대타 → 주휴 ──
 // 주휴 계산은 빠진 날 비고에 '대타'가 있으면 그 주 주휴를 살려줌. 대타 게시판에서 확정된 날은
 // 비고를 안 적어도 '대타'로 본다 (계산용 사본만 바꾸고 저장된 비고는 그대로)

@@ -18,7 +18,7 @@ import { AstryxPage, Legacy, PageHeader, LedgerCard } from '../astryx/AstryxPage
 import { db } from '../firebase'
 import { doc, getDoc, setDoc, collection, query, where, getDocs } from 'firebase/firestore'
 import { useAuth } from '../AuthContext'
-import { toDate, hm, dayStatus, breakForShift, recBreak, planFor, reapplyDay, applyRecord } from '../lib/attendance'
+import { toDate, hm, dayStatus, breakForShift, recBreak, planFor, reapplyDay, applyRecord, updateHolidays } from '../lib/attendance'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { deleteField, Timestamp } from 'firebase/firestore'
 import TimeSelect from '../astryx/TimeSelect'
@@ -104,6 +104,7 @@ export default function Staff() {
   const [plans, setPlans] = useState({})       // { 'YYYY-MM': schedule 문서 } 근무표에서 직접 바꾼 날·일찍 마감
   const [cellEdit, setCellEdit] = useState(null)   // { uid, ds, start, end }
   const [closeEdit, setCloseEdit] = useState(null) // { ds, time }
+  const [holEdit, setHolEdit] = useState(null)     // 임시휴무 등록 창 { startDate, endDate, reason }
   const [busy, setBusy] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [now, setNow] = useState(() => new Date())
@@ -289,6 +290,23 @@ export default function Staff() {
     await writePlan([{ d: new Date(+ds.slice(0,4), +ds.slice(5,7)-1, +ds.slice(8,10)), val }])
     setCloseEdit(null)
   }
+  // 임시휴무: 체크리스트의 '임시휴무 설정'과 같은 목록 (전 직원 결근·주휴 계산에 적용)
+  async function changeHolidays(change, done) {
+    setBusy(true)
+    try { setHolidays(await updateHolidays(change)); done?.() }
+    catch (e) { console.error(e); alert('저장하지 못했어요. 다시 시도해 주세요.') }
+    setBusy(false)
+  }
+  function addHoliday() {
+    const { startDate, endDate, reason } = holEdit
+    if (!startDate || !endDate) return
+    if (startDate > endDate) return alert('종료일이 시작일보다 빨라요')
+    changeHolidays(list => [...list, { id:'h_'+Date.now(), startDate, endDate, reason: reason.trim() || '임시휴무' }], () => setHolEdit(null))
+  }
+  function removeHoliday(h) {
+    if (!window.confirm(`${h.startDate} ~ ${h.endDate} 임시휴무를 지울까요?`)) return
+    changeHolidays(list => list.filter(x => x.id !== h.id))
+  }
   // 지난주 근무표에서 직접 넣은 칸(시간·휴무)을 이번 주 같은 요일로 복사
   async function copyLastWeek() {
     const entries = []
@@ -424,6 +442,7 @@ export default function Staff() {
           right={isOwner ? <>
             <Text type="supporting" color="secondary">칸을 눌러 그날 시간·휴무를 바꿔요 (파란 글씨 = 직접 넣은 칸)</Text>
             <Button size="sm" label="지난주와 같게" isDisabled={busy} onClick={copyLastWeek}/>
+            <Button size="sm" label="임시휴무" onClick={()=>{ const t = dateStr(new Date()); setHolEdit({ startDate:t, endDate:t, reason:'' }) }}/>
           </> : <Text type="supporting" color="secondary">대타·임시휴무 반영, 지난 날은 실제 출퇴근</Text>}>
           {rows.length === 0 ? <Text color="secondary">인원관리에서 직원별 요일 출퇴근 예정 시각을 넣으면 근무표가 만들어져요</Text> : (() => {
             const showClose = isOwner || days.some(d => plans[ymOfDate(d)]?.closeAt?.[pad(d.getDate())])
@@ -545,6 +564,26 @@ export default function Staff() {
               )}
             </VStack>
               </LayoutContent>}/>
+          </Dialog>
+        )}
+        {holEdit && (
+          <Dialog isOpen onOpenChange={o => { if (!o) setHolEdit(null) }} width={400}>
+            <DialogLayout header={<DialogHeader title="임시휴무" onOpenChange={o => { if (!o) setHolEdit(null) }}/>}
+              content={<LayoutContent padding={0}><VStack gap={3} padding={4}>
+              <Text type="supporting" color="secondary">가게가 문을 닫는 날이에요. 전 직원이 결근으로 잡히지 않고, 주휴에서도 빠진 날로 보지 않아요.</Text>
+              <DateInput label="시작일" value={holEdit.startDate} onChange={v=>setHolEdit(h=>({ ...h, startDate:v||'', endDate: h.endDate < (v||'') ? v : h.endDate }))}/>
+              <DateInput label="종료일" value={holEdit.endDate} onChange={v=>setHolEdit(h=>({ ...h, endDate:v||'' }))}/>
+              <TextInput label="사유" placeholder="예: 추석 연휴" value={holEdit.reason} onChange={v=>setHolEdit(h=>({ ...h, reason:v }))}/>
+              <HStack gap={2}><Button variant="primary" label="등록" isDisabled={busy || !holEdit.startDate || !holEdit.endDate} onClick={addHoliday}/></HStack>
+              {holidays.length > 0 && (
+                <List hasDividers edge="flush">
+                  {[...holidays].sort((a,b)=>b.startDate.localeCompare(a.startDate)).map(h => (
+                    <ListItem key={h.id} label={<Text hasTabularNumbers>{h.startDate === h.endDate ? h.startDate : `${h.startDate} ~ ${h.endDate}`}</Text>} description={h.reason}
+                      endContent={<Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={()=>removeHoliday(h)}/>}/>
+                  ))}
+                </List>
+              )}
+            </VStack></LayoutContent>}/>
           </Dialog>
         )}
         {closeEdit && (
