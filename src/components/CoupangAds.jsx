@@ -12,11 +12,11 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { LedgerCard, Legacy } from '../astryx/AstryxPage'
 import { dateRange, addDays, todayStr, monthsOf, dayValue, loadSalesMonths } from '../lib/salesStats'
-import { loadHolidays, inHoliday } from '../lib/attendance'
 
 // 쿠팡이츠 광고 비교: 기간별 광고 성과를 영업일 하루 평균으로 나란히 봄
 // 광고 화면 캡처(기간·숫자를 서버 /api/read-ad 가 읽음) 또는 엑셀(기간이 없어 직접 고름)로 넣음
 // '쿠팡 전체 매출'은 앱에 입력한 쿠팡 매출을 불러와 씀 (기간끼리 같은 기준, 하루 평균은 매출이 입력된 날로 나눔)
+// 영업일 = 그 기간에 앱에 쿠팡 매출이 있는 날 (매출이 없으면 영업을 안 한 날). 앱에 매출이 하나도 없는 기간만 직접 적음
 // 저장: revenue/_coupangAds = { list:[{ id, from, to, days, memo, cost, orders, sales, total, clicks, views, newc }] }
 //   (revenue 는 매장 계정도 쓸 수 있음. '_' 로 시작하는 문서는 매출 합계에서 빠짐)
 
@@ -43,13 +43,6 @@ async function readAdImage(file) {
   if (!r.ok || !data) throw new Error(data?.error || '캡처를 읽지 못했어요')
   return data
 }
-// 영업일: 일요일·임시휴무를 뺀 날. 아직 안 끝난 오늘부터는 세지 않음
-function businessDays(from, to, holidays) {
-  const last = lastDay(to)
-  if (!from || !to || from > last) return 0
-  return dateRange(from, last).filter(d => new Date(d + 'T00:00:00').getDay() !== 0 && !inHoliday(holidays, d)).length
-}
-
 async function readAdExcel(file) {
   const XLSX = await import('xlsx')
   const wb = XLSX.read(await file.arrayBuffer())
@@ -72,7 +65,6 @@ const ROWS = [
 
 export default function CoupangAds() {
   const [list, setList] = useState([])
-  const [holidays, setHolidays] = useState([])
   const [form, setForm] = useState(null)   // 넣거나 고치는 중인 기간
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -82,7 +74,7 @@ export default function CoupangAds() {
 
   useEffect(() => {
     let off = false
-    Promise.all([getDoc(doc(db, ...REF)), loadHolidays()]).then(([s, h]) => { if (!off) { setList(s.exists() ? (s.data().list || []) : []); setHolidays(h) } }).catch(e => console.error(e))
+    getDoc(doc(db, ...REF)).then(s => { if (!off) setList(s.exists() ? (s.data().list || []) : []) }).catch(e => console.error(e))
     return () => { off = true }
   }, [])
 
@@ -108,8 +100,7 @@ export default function CoupangAds() {
   }, [formKey])
 
   const blank = () => ({ id:'', from:'', to:'', days:'', memo:'', ...Object.fromEntries(FIELDS.map(f => [f.key, ''])) })
-  // 기간을 바꾸면 영업일을 다시 셈 (직접 고칠 수 있음)
-  const setPeriod = (key, v) => setForm(f => { const n = { ...f, [key]: v || '' }; const c = businessDays(n.from, n.to, holidays); return { ...n, days: c ? String(c) : '' } })
+  const setPeriod = (key, v) => setForm(f => ({ ...f, [key]: v || '' }))
 
   async function onFile(file) {
     if (!file) return
@@ -120,9 +111,9 @@ export default function CoupangAds() {
       if (!isImage) { const v = await readAdExcel(file); setForm(f => ({ ...(f || blank()), ...v })) }
       else {
         const d = await readAdImage(file)
-        const from = d.from || '', to = d.to || '', days = businessDays(from, to, holidays)
+        const from = d.from || '', to = d.to || ''
         const nums = Object.fromEntries(['cost','orders','sales','newc','clicks','views'].map(k => [k, d[k] == null ? '' : String(d[k])]))
-        setForm(f => ({ ...(f || blank()), ...nums, from, to, days: days ? String(days) : '' }))
+        setForm(f => ({ ...(f || blank()), ...nums, from, to }))
         setNote(d.notes || '')
       }
     }
@@ -147,18 +138,19 @@ export default function CoupangAds() {
     } catch (e) { console.error(e); setError('저장하지 못했어요. 다시 시도해 주세요.') }
     setBusy(false)
   }
+  // 영업일: 앱에 매출이 있으면 그 날수, 하나도 없으면 직접 적은 값
+  const appForm = formKey && formSales?.key === formKey ? formSales : null
+  const formDays = appForm?.days || toNum(form?.days)
   function save() {
-    const item = { id: form.id || 'ad_' + Date.now(), from: form.from, to: form.to, days: toNum(form.days), memo: form.memo.trim(), ...Object.fromEntries(FIELDS.map(f => [f.key, toNum(form[f.key])])) }
+    const item = { id: form.id || 'ad_' + Date.now(), from: form.from, to: form.to, memo: form.memo.trim(), ...Object.fromEntries(FIELDS.map(f => [f.key, toNum(form[f.key])])), days: formDays }
     write(cur => [...cur.filter(x => x.id !== item.id), item].sort((a, b) => a.from.localeCompare(b.from)))
   }
   const remove = e => { if (window.confirm(`${md(e.from)}~${md(e.to)} 기록을 지울까요?`)) write(cur => cur.filter(x => x.id !== e.id)) }
   const edit = e => { setError(''); setForm({ ...e, days:String(e.days), ...Object.fromEntries(FIELDS.map(f => [f.key, e[f.key] ? String(e[f.key]) : ''])) }) }
-  const ready = form && form.from && form.to && form.from <= form.to && toNum(form.days) > 0 && toNum(form.orders) > 0
+  const ready = !!appForm && formDays > 0 && toNum(form.orders) > 0
 
   // 왼쪽부터 오래된 기간. 값 아래에 바로 앞 기간과의 차이
-  // 전체 매출은 하루 평균 × 영업일로 맞춰, 빠진 날이 있어도 평균이 낮아지지 않게 함
-  const shown = list.map(e => { const a = appSales[e.id]; return { ...e, total: a?.days ? a.sum / a.days * e.days : 0 } })
-  const missing = list.filter(e => appSales[e.id] && appSales[e.id].days < e.days)
+  const shown = list.map(e => { const a = appSales[e.id]; return { ...e, days: a?.days || e.days, total: a?.sum || 0 } })
   const cell = (row, i) => {
     const [, get, fmt] = row, v = get(shown[i]), prev = i > 0 ? get(shown[i - 1]) : null
     if (v == null) return <Text color="secondary">—</Text>
@@ -179,13 +171,13 @@ export default function CoupangAds() {
           <HStack isScrollable>
             <Table data={ROWS.map((r, k) => ({ id:String(k), row:r }))} idKey="id" density="compact" columns={[
               { key:'label', header:'영업일 하루 평균', width:150, renderCell: x => <Text type="supporting" color="secondary">{x.row[0]}</Text> },
-              ...list.map((e, i) => ({ key:e.id, header:`${md(e.from)}~${md(e.to)} (${e.days}일)`, width:130, align:'end', renderCell: x => cell(x.row, i) })),
+              ...list.map((e, i) => ({ key:e.id, header:`${md(e.from)}~${md(e.to)} (${shown[i].days}일)`, width:130, align:'end', renderCell: x => cell(x.row, i) })),
             ]}/>
           </HStack>
         )}
         {list.length > 0 && <>
           <Text type="supporting" color="secondary">검색어를 빼면 광고 주문은 줄어드는 게 정상이에요. '쿠팡 전체 매출'이 유지되는지를 보세요. 방학·연말 영향은 같은 기간 배민 매출과 비교해요.</Text>
-          <Text type="supporting" color="secondary">전체 매출은 앱에 입력한 쿠팡 매출이에요.{missing.length > 0 && ` 매출이 없는 날은 평균에서 뺐어요: ${missing.map(e => `${md(e.from)}~${md(e.to)} ${e.days - appSales[e.id].days}일`).join(', ')}`}</Text>
+          <Text type="supporting" color="secondary">전체 매출은 앱에 입력한 쿠팡 매출이고, 매출이 있는 날만 영업일로 셌어요.</Text>
           <VStack gap={1}>
             {list.map(e => (
               <HStack key={e.id} gap={2} vAlign="center" wrap="wrap">
@@ -208,13 +200,13 @@ export default function CoupangAds() {
               <HStack gap={2} vAlign="end" wrap="wrap">
                 <DateInput label="시작일" value={form.from} onChange={v => setPeriod('from', v)}/>
                 <DateInput label="종료일" value={form.to} onChange={v => setPeriod('to', v)}/>
-                <TextInput label="영업일 수" inputMode="numeric" width={90} value={form.days} onChange={v => setForm(f => ({ ...f, days:v }))}/>
+                {appForm && !appForm.days && <TextInput label="영업일 수" inputMode="numeric" width={90} value={form.days} onChange={v => setForm(f => ({ ...f, days:v }))}/>}
               </HStack>
               <HStack gap={2} wrap="wrap">
                 {FIELDS.filter(f => f.key !== 'total').map(f => <TextInput key={f.key} label={f.label} inputMode="numeric" width={150} value={comma(form[f.key])} onChange={v => setForm(cur => ({ ...cur, [f.key]: String(v || '').replace(/[^0-9]/g, '') }))}/>)}
               </HStack>
-              {formKey && formSales?.key === formKey && (
-                <Text weight="semibold" hasTabularNumbers>{formSales.days ? `쿠팡 전체 매출 ${won(formSales.sum)}원 (앱에 입력한 ${formSales.days}일)` : '이 기간에 앱에 입력한 쿠팡 매출이 없어요'}</Text>
+              {appForm && (
+                <Text weight="semibold" hasTabularNumbers>{appForm.days ? `영업일 ${appForm.days}일 · 쿠팡 전체 매출 ${won(appForm.sum)}원 (앱에 입력한 매출 기준)` : '이 기간에 앱에 입력한 쿠팡 매출이 없어요. 영업일 수를 적어 주세요'}</Text>
               )}
               <TextInput label="메모" placeholder="예: '홍콩반점' 검색어 제외 후" value={form.memo} onChange={v => setForm(f => ({ ...f, memo:v }))}/>
               <HStack gap={2}>
