@@ -6,6 +6,7 @@ import { syncBoostQuiet } from '../lib/boost'
 import { readDeliveryExcel, pickSalesField, SALES_FIELDS } from '../lib/deliveryImport'
 import DiscountCalc from '../components/DiscountCalc'
 import { GoalCard } from '../components/DiscountGoal'
+import CoupangAds from '../components/CoupangAds'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -448,6 +449,8 @@ export default function SalesAnalysis() {
           </HStack>
         </LedgerCard>
       )}
+
+      <CoupangAds/>
 
       {/* 배달앱 엑셀로 예전 자료 넣기 */}
       <LedgerCard title="배달앱 엑셀로 예전 자료 넣기" right={
