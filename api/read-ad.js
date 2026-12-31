@@ -1,4 +1,4 @@
-// 쿠팡이츠 광고 화면 캡처 인식 — 기간과 광고 성과 숫자를 Claude로 읽어 돌려줌 (매출분석 → 쿠팡 광고 비교)
+// 배달앱 광고 화면 캡처 인식 — 기간과 광고 성과 숫자를 Claude로 읽어 돌려줌 (매출분석 → 배달앱 광고 비교)
 //
 // Vercel 서버 함수 (POST /api/read-ad)
 //   요청: Authorization: Bearer <Firebase ID 토큰>, body { image: 'data:image/jpeg;base64,...' }
@@ -14,19 +14,20 @@ const num = z.number().int().nullable()
 const Ad = z.object({
   from:   z.string().nullable().describe('조회 기간 시작일 YYYY-MM-DD'),
   to:     z.string().nullable().describe('조회 기간 종료일 YYYY-MM-DD'),
-  orders: num.describe('광고 성과 요약의 "주문수" (건)'),
-  sales:  num.describe('광고 성과 요약의 "매출" (원)'),
+  orders: num.describe('광고를 통한 주문수 (건)'),
+  sales:  num.describe('광고를 통한 매출·주문금액 (원)'),
   views:  num.describe('"노출수"'),
   clicks: num.describe('"클릭수"'),
-  cost:   num.describe('"비용" (광고비, 원)'),
+  cost:   num.describe('광고비·광고 사용 금액 (원)'),
   newc:   num.describe('"신규 고객" (명)'),
   notes:  z.string().describe('읽기 애매했던 점 (한국어, 없으면 빈 문자열)'),
 })
 
-const PROMPT = `쿠팡이츠 사장님 사이트의 "광고 성과 요약" 화면 캡처예요. 요약 칸의 숫자와 조회 기간을 읽어 주세요.
-- 기간은 "26.10.01 ~ 26.12.23"처럼 적혀 있으면 2026-10-01, 2026-12-23이에요.
-- 아래 그래프의 눈금 숫자는 읽지 마세요. 요약 칸의 숫자만 써요.
-- 숫자는 쉼표 없이 정수로. 보이지 않는 값은 null.`
+const PROMPT = `배달앱 사장님 사이트(배달의민족, 쿠팡이츠, 요기요, 땡겨요 중 하나)의 광고 성과 화면 캡처예요. 요약 숫자와 조회 기간을 읽어 주세요.
+- 화면마다 이름이 달라요: 비용/광고비/사용금액 = cost, 주문수/주문 = orders, 매출/주문금액 = sales, 노출수 = views, 클릭수 = clicks, 신규 고객 = newc.
+- 기간은 "26.10.01 ~ 26.12.23"처럼 적혀 있으면 2026-10-01, 2026-12-23이에요. "12월"처럼 월만 있으면 그 달의 1일과 말일이에요. 기간이 안 보이면 null.
+- 그래프의 눈금 숫자나 일별 표의 한 줄은 읽지 말고, 기간 전체 합계를 써요.
+- 숫자는 쉼표 없이 정수로. 화면에 없는 값은 null. 비율(%)이나 평균값을 합계 칸에 넣지 마세요.`
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST만 가능해요' })
