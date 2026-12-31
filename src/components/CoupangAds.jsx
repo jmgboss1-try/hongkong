@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
 import { db, auth } from '../firebase'
 import { compressImage } from './PhotoAttach'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
@@ -11,12 +12,14 @@ import { Table } from '@astryxdesign/core/Table'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
 import { LedgerCard, Legacy } from '../astryx/AstryxPage'
+import PillTabs from '../astryx/PillTabs'
 import { dateRange, addDays, todayStr, monthsOf, dayValue, loadSalesMonths } from '../lib/salesStats'
 
 // 쿠팡이츠 광고 비교: 기간별 광고 성과를 영업일 하루 평균으로 나란히 봄
 // 광고 화면 캡처(기간·숫자를 서버 /api/read-ad 가 읽음) 또는 엑셀(기간이 없어 직접 고름)로 넣음
 // '쿠팡 전체 매출'은 앱에 입력한 쿠팡 매출을 불러와 씀 (기간끼리 같은 기준, 하루 평균은 매출이 입력된 날로 나눔)
 // 영업일 = 그 기간에 앱에 쿠팡 매출이 있는 날 (매출이 없으면 영업을 안 한 날). 앱에 매출이 하나도 없는 기간만 직접 적음
+// 비교: 가장 오래된 기간 = '제외 전'(기준), 그 뒤 기간은 모두 합쳐 '제외 후'. 기간별 흐름은 그래프로
 // 저장: revenue/_coupangAds = { list:[{ id, from, to, days, memo, cost, orders, sales, total, clicks, views, newc }] }
 //   (revenue 는 매장 계정도 쓸 수 있음. '_' 로 시작하는 문서는 매출 합계에서 빠짐)
 
@@ -63,6 +66,19 @@ const ROWS = [
   ['광고 매출 비중', e => e.total ? e.sales / e.total * 100 : null, v => `${Math.round(v)}%`],
 ]
 
+// 그래프에서 고를 수 있는 항목: [값, 탭 이름, [막대 key, 이름, 색, 계산]…, 표시]
+const CHARTS = [
+  ['sales', '매출', [['ad', '광고 매출', 'var(--color-accent)', e => e.sales / e.days], ['free', '광고 없는 매출', 'var(--color-icon-green)', e => e.total ? Math.max(0, e.total - e.sales) / e.days : 0]], v => `${won(v)}원`],
+  ['orders', '광고 주문', [['v', '광고 주문 / 일', 'var(--color-accent)', e => e.orders / e.days]], v => `${v.toFixed(1)}건`],
+  ['cost', '광고비', [['v', '광고비 / 일', 'var(--color-accent)', e => e.cost / e.days]], v => `${won(v)}원`],
+  ['newc', '신규 고객', [['v', '신규 고객 / 일', 'var(--color-accent)', e => e.newc / e.days]], v => `${v.toFixed(1)}명`],
+]
+// 여러 기간을 하나로 합침. 전체 매출은 하나라도 없으면 0(—)
+const merge = items => {
+  const sum = k => items.reduce((a, e) => a + (e[k] || 0), 0)
+  return { days:sum('days'), cost:sum('cost'), orders:sum('orders'), sales:sum('sales'), newc:sum('newc'), total: items.every(e => e.total > 0) ? sum('total') : 0 }
+}
+
 export default function CoupangAds() {
   const [list, setList] = useState([])
   const [form, setForm] = useState(null)   // 넣거나 고치는 중인 기간
@@ -70,6 +86,8 @@ export default function CoupangAds() {
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
   const [note, setNote] = useState('')
+  const [metric, setMetric] = useState('sales')
+  const [showList, setShowList] = useState(false)
   const [appSales, setAppSales] = useState({})   // id → { sum, days } 앱에 입력한 쿠팡 매출
 
   useEffect(() => {
@@ -149,36 +167,50 @@ export default function CoupangAds() {
   const edit = e => { setError(''); setForm({ ...e, days:String(e.days), ...Object.fromEntries(FIELDS.map(f => [f.key, e[f.key] ? String(e[f.key]) : ''])) }) }
   const ready = !!appForm && formDays > 0 && toNum(form.orders) > 0
 
-  // 왼쪽부터 오래된 기간. 값 아래에 바로 앞 기간과의 차이
   const shown = list.map(e => { const a = appSales[e.id]; return { ...e, days: a?.days || e.days, total: a?.sum || 0 } })
-  const cell = (row, i) => {
-    const [, get, fmt] = row, v = get(shown[i]), prev = i > 0 ? get(shown[i - 1]) : null
-    if (v == null) return <Text color="secondary">—</Text>
-    const diff = prev ? (v - prev) / prev * 100 : null
-    return (
-      <VStack gap={0}>
-        <Text weight="semibold" hasTabularNumbers>{fmt(v)}</Text>
-        {diff != null && <Text type="supporting" color="secondary" hasTabularNumbers>{Math.abs(diff) < 0.5 ? '같음' : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(0)}%`}</Text>}
-      </VStack>
-    )
+  const before = shown[0], after = shown.length > 1 ? merge(shown.slice(1)) : null
+  const overlap = list.some((e, i) => i > 0 && e.from <= list[i - 1].to)
+  const [, , bars, fmt] = CHARTS.find(c => c[0] === metric)
+  const chartData = shown.map((e, i) => ({ name: i === 0 ? '제외 전' : `${md(e.from)}~${md(e.to)}`, ...Object.fromEntries(bars.map(([k, , , get]) => [k, Math.round(get(e) * 10) / 10])) }))
+  const value = (row, e) => { const v = row[1](e); return v == null ? <Text color="secondary">—</Text> : <Text weight="semibold" hasTabularNumbers>{row[2](v)}</Text> }
+  const change = row => {
+    const a = row[1](before), b = after && row[1](after)
+    if (!a || b == null) return null
+    const d = (b - a) / a * 100
+    return <Text type="supporting" color="secondary" hasTabularNumbers>{Math.abs(d) < 0.5 ? '같음' : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(0)}%`}</Text>
   }
 
   return (
     <LedgerCard title="쿠팡 광고 비교" right={!form && <Button size="sm" label="기간 추가" onClick={() => { setError(''); setForm(blank()) }}/>}>
       <VStack gap={3}>
-        {list.length === 0 && !form && <Text type="supporting" color="secondary">쿠팡이츠 광고 화면 캡처(또는 엑셀)를 기간별로 넣으면, 영업일 하루 평균으로 나란히 비교해요.</Text>}
+        {list.length === 0 && !form && <Text type="supporting" color="secondary">쿠팡이츠 광고 화면 캡처(또는 엑셀)를 기간별로 넣으면, 영업일 하루 평균으로 제외 전과 후를 비교해요.</Text>}
         {list.length > 0 && (
-          <HStack isScrollable>
-            <Table data={ROWS.map((r, k) => ({ id:String(k), row:r }))} idKey="id" density="compact" columns={[
-              { key:'label', header:'영업일 하루 평균', width:150, renderCell: x => <Text type="supporting" color="secondary">{x.row[0]}</Text> },
-              ...list.map((e, i) => ({ key:e.id, header:`${md(e.from)}~${md(e.to)} (${shown[i].days}일)`, width:130, align:'end', renderCell: x => cell(x.row, i) })),
-            ]}/>
-          </HStack>
+          <Table data={ROWS.map((r, k) => ({ id:String(k), row:r }))} idKey="id" density="compact" columns={[
+            { key:'label', header:'영업일 하루 평균', renderCell: x => <Text type="supporting" color="secondary">{x.row[0]}</Text> },
+            { key:'before', header:`제외 전 (${before.days}일)`, align:'end', renderCell: x => value(x.row, before) },
+            ...(after ? [{ key:'after', header:`제외 후 (${after.days}일)`, align:'end', renderCell: x => <VStack gap={0}>{value(x.row, after)}{change(x.row)}</VStack> }] : []),
+          ]}/>
+        )}
+        {list.length > 1 && (
+          <VStack gap={2}>
+            <PillTabs size="sm" label="그래프 항목" value={metric} onChange={setMetric} items={CHARTS.map(c => [c[0], c[1]])}/>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={chartData} margin={{ top:8, right:8, left:0, bottom:0 }}>
+                <CartesianGrid vertical={false} stroke="var(--color-border)"/>
+                <XAxis dataKey="name" tick={{ fontSize:11, fill:'var(--color-text-secondary)' }}/>
+                <YAxis width={44} tick={{ fontSize:11, fill:'var(--color-text-secondary)' }} tickFormatter={v => v >= 10000 ? `${Math.round(v / 10000)}만` : v}/>
+                <Tooltip formatter={(v, n) => [fmt(v), n]} cursor={{ fill:'var(--color-background-muted)' }} contentStyle={{ background:'var(--color-background-card)', borderColor:'var(--color-border)' }}/>
+                {bars.length > 1 && <Legend wrapperStyle={{ fontSize:12 }}/>}
+                {bars.map(([k, name, color]) => <Bar key={k} dataKey={k} name={name} stackId="a" fill={color} maxBarSize={48} isAnimationActive={false}/>)}
+              </BarChart>
+            </ResponsiveContainer>
+          </VStack>
         )}
         {list.length > 0 && <>
-          <Text type="supporting" color="secondary">검색어를 빼면 광고 주문은 줄어드는 게 정상이에요. '쿠팡 전체 매출'이 유지되는지를 보세요. 방학·연말 영향은 같은 기간 배민 매출과 비교해요.</Text>
-          <Text type="supporting" color="secondary">전체 매출은 앱에 입력한 쿠팡 매출이고, 매출이 있는 날만 영업일로 셌어요.</Text>
-          <VStack gap={1}>
+          <Text type="supporting" color="secondary">가장 오래된 기간이 '제외 전'이고, 그 뒤에 넣은 기간은 모두 '제외 후'로 합쳐요. 광고 주문은 줄어드는 게 정상이고, '쿠팡 전체 매출'이 유지되는지를 보세요.</Text>
+          {overlap && <Banner status="warning" title="날짜가 겹치는 기간이 있어 두 번 계산돼요. 겹치는 기간은 하나만 남겨 주세요."/>}
+          <HStack><Button size="sm" variant="ghost" label={showList ? '넣은 기간 접기' : `넣은 기간 ${list.length}개 보기`} onClick={() => setShowList(v => !v)}/></HStack>
+          {showList && <VStack gap={1}>
             {list.map(e => (
               <HStack key={e.id} gap={2} vAlign="center" wrap="wrap">
                 <Text type="supporting" hasTabularNumbers weight="semibold">{md(e.from)}~{md(e.to)}</Text>
@@ -187,7 +219,7 @@ export default function CoupangAds() {
                 <Button size="sm" variant="ghost" label="삭제" isDisabled={busy} onClick={() => remove(e)}/>
               </HStack>
             ))}
-          </VStack>
+          </VStack>}
         </>}
         {form && (
           <Card variant="muted" padding={3}>
