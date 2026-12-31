@@ -7,6 +7,7 @@ import { readDeliveryExcel, pickSalesField, SALES_FIELDS } from '../lib/delivery
 import DiscountCalc from '../components/DiscountCalc'
 import { GoalCard } from '../components/DiscountGoal'
 import AdCompare from '../components/AdCompare'
+import PillTabs from '../astryx/PillTabs'
 import { VStack, HStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { Card } from '@astryxdesign/core/Card'
@@ -202,6 +203,7 @@ function emptyForm() {
 }
 
 export default function SalesAnalysis() {
+  const [tab, setTab] = useState('sales')          // 매출 · 할인 · 광고
   const [showDetail, setShowDetail] = useState(false)
   const [range, setRange]   = useState(()=>({ from: addDays(todayStr(), -29), to: todayStr(), preset:'30' }))
   const [metric, setMetric] = useState('orders')
@@ -364,19 +366,26 @@ export default function SalesAnalysis() {
 
   const anyOrders = rangeDates.some(d => PLATFORMS.some(p => dayValue(months, d, p.key).orders != null))
 
+  const periodInputs = <>
+      <SegmentedControl label="기간" value={range.preset || 'custom'} onChange={v=>v && v !== 'custom' && setPreset(v)}>
+        {[['30','최근 30일'],['90','최근 90일'],['month','이번 달'],['last','지난 달'],['custom','직접']].map(([k,l]) => <SegmentedControlItem key={k} value={k} label={l}/>)}
+      </SegmentedControl>
+      <DateInput label="시작일" isLabelHidden size="sm" value={range.from} onChange={v=>v && v <= range.to && setRange(r=>({ ...r, from:v, preset:'' }))}/>
+      <DateInput label="종료일" isLabelHidden size="sm" value={range.to} onChange={v=>v && v >= range.from && setRange(r=>({ ...r, to:v, preset:'' }))}/>
+  </>
+
   return (
     <AstryxPage>
     <VStack gap={4}>
-      <PageHeader title="매출분석" sub="배달앱별 주문수·매출·객단가와 할인·이벤트 효과"/>
+      <PageHeader title="매출분석" sub="배달앱별 매출, 할인·이벤트 효과, 광고 비교"/>
 
+      <PillTabs fill label="매출분석 탭" value={tab} onChange={setTab} items={[['sales','매출'],['discount','할인'],['ads','광고']]}/>
+
+      {tab === 'sales' && <>
       {/* 기간 · 지표 */}
       <HStack gap={2} vAlign="end" hAlign="between" wrap="wrap">
         <HStack gap={2} vAlign="end" wrap="wrap">
-          <SegmentedControl label="기간" value={range.preset || 'custom'} onChange={v=>v && v !== 'custom' && setPreset(v)}>
-            {[['30','최근 30일'],['90','최근 90일'],['month','이번 달'],['last','지난 달'],['custom','직접']].map(([k,l]) => <SegmentedControlItem key={k} value={k} label={l}/>)}
-          </SegmentedControl>
-          <DateInput label="시작일" isLabelHidden size="sm" value={range.from} onChange={v=>v && v <= range.to && setRange(r=>({ ...r, from:v, preset:'' }))}/>
-          <DateInput label="종료일" isLabelHidden size="sm" value={range.to} onChange={v=>v && v >= range.from && setRange(r=>({ ...r, to:v, preset:'' }))}/>
+          {periodInputs}
         </HStack>
         <SegmentedControl label="지표" value={metric} onChange={v=>v && setMetric(v)}>
           {METRICS.map(m => <SegmentedControlItem key={m.key} value={m.key} label={m.label}/>)}
@@ -450,8 +459,6 @@ export default function SalesAnalysis() {
         </LedgerCard>
       )}
 
-      <AdCompare/>
-
       {/* 배달앱 엑셀로 예전 자료 넣기 */}
       <LedgerCard title="배달앱 엑셀로 예전 자료 넣기" right={
         <Legacy>
@@ -515,6 +522,9 @@ export default function SalesAnalysis() {
         })()}
       </LedgerCard>
 
+      </>}
+
+      {tab === 'discount' && <>
       {/* 할인 목표 (건당 할인 일정) */}
       {events.some(e => isGoalEvent(e)) && (
         <LedgerCard title="할인 목표">
@@ -522,18 +532,6 @@ export default function SalesAnalysis() {
           {events.filter(e => isGoalEvent(e)).map(ev => <GoalCard key={ev.id} months={months} ev={ev} events={events} loading={loading}/>)}
         </LedgerCard>
       )}
-
-      {/* 할인 손익 계산기 */}
-        <DiscountCalc loading={loading}
-          onMakeEvent={(perOrder, margin) => { setForm({ ...emptyForm(), title:`건당 ${perOrder.toLocaleString('ko-KR')}원 할인`, kind:'discount', perOrder:String(perOrder), margin:String(margin), to: OPEN_END });
-            setTimeout(() => document.getElementById('sales-events')?.scrollIntoView({ behavior:'smooth' }), 50) }}
-          base={PLATFORMS.map(p => ({ ...p, ...stats(months, normalDates(events, rangeDates, p.key), p.key) }))}
-          baseLabel={(() => {
-            const cut = rangeDates.length - Math.min(...PLATFORMS.map(p => normalDates(events, rangeDates, p.key).length))
-            return `${shortDate(range.from)}~${shortDate(range.to)}${cut ? ` (할인·이벤트 있던 날은 빼고)` : ''}`
-          })()}
-          cmp={cmpRange?.from && cmpRange?.to && cmpRange.from <= cmpRange.to ? PLATFORMS.map(p => ({ ...p, ...stats(months, dateRange(cmpRange.from, cmpRange.to), p.key) })) : null}
-          cmpRange={cmpRange} setCmpRange={setCmpRange}/>
 
       {/* 할인·이벤트 일정 */}
       <div id="sales-events"/>
@@ -682,6 +680,24 @@ export default function SalesAnalysis() {
           </>}
         </LedgerCard>
       )}
+      {/* 할인 손익 계산기 */}
+      <VStack gap={1}>
+        <Text type="supporting" color="secondary">아래 손익 계산기는 이 기간의 실제 주문·객단가로 시작해요</Text>
+        <HStack gap={2} vAlign="end" wrap="wrap">{periodInputs}</HStack>
+      </VStack>
+        <DiscountCalc loading={loading}
+          onMakeEvent={(perOrder, margin) => { setForm({ ...emptyForm(), title:`건당 ${perOrder.toLocaleString('ko-KR')}원 할인`, kind:'discount', perOrder:String(perOrder), margin:String(margin), to: OPEN_END });
+            setTimeout(() => document.getElementById('sales-events')?.scrollIntoView({ behavior:'smooth' }), 50) }}
+          base={PLATFORMS.map(p => ({ ...p, ...stats(months, normalDates(events, rangeDates, p.key), p.key) }))}
+          baseLabel={(() => {
+            const cut = rangeDates.length - Math.min(...PLATFORMS.map(p => normalDates(events, rangeDates, p.key).length))
+            return `${shortDate(range.from)}~${shortDate(range.to)}${cut ? ` (할인·이벤트 있던 날은 빼고)` : ''}`
+          })()}
+          cmp={cmpRange?.from && cmpRange?.to && cmpRange.from <= cmpRange.to ? PLATFORMS.map(p => ({ ...p, ...stats(months, dateRange(cmpRange.from, cmpRange.to), p.key) })) : null}
+          cmpRange={cmpRange} setCmpRange={setCmpRange}/>
+      </>}
+
+      {tab === 'ads' && <AdCompare/>}
     </VStack>
     </AstryxPage>
   )
